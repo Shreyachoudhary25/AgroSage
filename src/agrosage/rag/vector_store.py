@@ -14,8 +14,8 @@ import numpy as np
 
 from agrosage.rag.chunker import Chunk
 
-INDEX_FILE = "index.faiss"  # the vectors (binary, written by FAISS)
-CHUNKS_FILE = "chunks.json"  # the matching text and sources (readable JSON)
+INDEX_FILE = "index.faiss"
+CHUNKS_FILE = "chunks.json"
 
 
 class VectorStoreError(Exception):
@@ -34,9 +34,6 @@ class VectorStore:
     """An in-memory FAISS index plus the chunks it describes."""
 
     def __init__(self, dimension: int):
-        # IndexFlatIP = exact search using inner product. With normalized
-        # vectors that is cosine similarity. "Flat" means it compares against
-        # every vector, which is simple and plenty fast for thousands of chunks.
         self._index = faiss.IndexFlatIP(dimension)
         self._chunks: list[Chunk] = []
 
@@ -71,7 +68,7 @@ class VectorStore:
         return [
             SearchResult(chunk=self._chunks[position], score=float(score))
             for score, position in zip(scores[0], positions[0])
-            if position != -1  # FAISS uses -1 for "no result"
+            if position != -1
         ]
 
     def save(self, folder: Path) -> None:

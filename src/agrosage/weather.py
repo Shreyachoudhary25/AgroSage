@@ -17,8 +17,6 @@ FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 TIMEOUT_SECONDS = 15
 MAX_FORECAST_DAYS = 7
 
-# Open-Meteo describes the sky with a number (a "WMO weather code").
-# This table turns the number into words.
 WEATHER_CODES = {
     0: "Clear sky",
     1: "Mainly clear",
@@ -60,7 +58,7 @@ class Location:
     """A place found by the geocoding service."""
 
     name: str
-    region: str  # state or province; may be empty
+    region: str
     country: str
     latitude: float
     longitude: float
@@ -75,12 +73,12 @@ class Location:
 class DailyForecast:
     """The forecast for one day."""
 
-    date: str  # "2026-12-04"
+    date: str
     description: str
     temp_max_c: float
     temp_min_c: float
     rain_mm: float
-    rain_chance_percent: int | None  # None when the service has no estimate
+    rain_chance_percent: int | None
 
 
 @dataclass(frozen=True)
@@ -105,7 +103,7 @@ def _get_json(client: httpx.Client, url: str, params: dict) -> dict:
     """Make one GET request and return the JSON reply as a dictionary."""
     try:
         response = client.get(url, params=params, timeout=TIMEOUT_SECONDS)
-        response.raise_for_status()  # turns HTTP 4xx/5xx replies into errors
+        response.raise_for_status()
         return response.json()
     except httpx.TimeoutException as exc:
         raise WeatherError("The weather service took too long to respond.") from exc
@@ -115,7 +113,7 @@ def _get_json(client: httpx.Client, url: str, params: dict) -> dict:
         ) from exc
     except httpx.HTTPError as exc:
         raise WeatherError(f"Could not reach the weather service: {exc}") from exc
-    except ValueError as exc:  # the reply was not valid JSON
+    except ValueError as exc:
         raise WeatherError("The weather service sent an unreadable reply.") from exc
 
 
@@ -164,7 +162,6 @@ def get_weather(
     if not 1 <= days <= MAX_FORECAST_DAYS:
         raise WeatherError(f"days must be between 1 and {MAX_FORECAST_DAYS}.")
 
-    # Use the caller's client, or make one and close it when we are done.
     own_client = client is None
     client = client or httpx.Client()
     try:
@@ -179,7 +176,7 @@ def get_weather(
                 "wind_speed_10m,weather_code",
                 "daily": "weather_code,temperature_2m_max,temperature_2m_min,"
                 "precipitation_sum,precipitation_probability_max",
-                "timezone": "auto",  # dates and times in the place's own timezone
+                "timezone": "auto",
                 "forecast_days": days,
             },
         )

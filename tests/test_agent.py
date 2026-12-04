@@ -9,8 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agrosage.agent import AgroAgent, build_agent
-from agrosage.assistant import AssistantError
+from agrosage.agent import AgroAgent, AssistantError, build_agent
 from agrosage.config import Settings
 from agrosage.rag.chunker import Chunk
 from agrosage.rag.pipeline import Source
@@ -47,7 +46,7 @@ class FakeRunner:
     def __init__(self, events=(), error=None, on_run=None):
         self.events = events
         self.error = error
-        self.on_run = on_run  # optional hook, used to simulate a tool running
+        self.on_run = on_run
         self.calls = []
 
     def run(self, *, user_id, session_id, new_message):
@@ -83,7 +82,7 @@ def test_only_cited_documents_become_sources():
     tool = KnowledgeTool(retriever=None)
     runner = FakeRunner(
         [tool_call_event("search_farming_documents"), final_event("Loam suits wheat [2].")],
-        on_run=lambda: tool.retrieved.extend([RICE, SOIL]),  # as if the tool ran
+        on_run=lambda: tool.retrieved.extend([RICE, SOIL]),
     )
 
     answer = AgroAgent(SETTINGS, knowledge_tool=tool, runner=runner).ask("Wheat soil?")
@@ -108,7 +107,7 @@ def test_all_retrieved_documents_are_listed_when_none_are_cited():
 
 def test_results_from_the_previous_question_are_forgotten():
     tool = KnowledgeTool(retriever=None)
-    tool.retrieved.append(RICE)  # left over from an earlier question
+    tool.retrieved.append(RICE)
     runner = FakeRunner([final_event("It is sunny.")])
 
     answer = AgroAgent(SETTINGS, knowledge_tool=tool, runner=runner).ask("Weather?")
@@ -139,7 +138,6 @@ def test_missing_final_reply_becomes_assistant_error():
 
 
 def test_build_agent_registers_both_tools():
-    # Builds the real ADK agent (no network needed) to check the wiring.
     agent = build_agent(SETTINGS, KnowledgeTool(retriever=None))
 
     tool_names = [tool.__name__ for tool in agent.tools]

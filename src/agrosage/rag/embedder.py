@@ -7,8 +7,6 @@ is what lets us search by meaning instead of by exact keywords.
 
 import numpy as np
 
-# A small, fast, well-known model: 384 numbers per text, runs fine on a CPU.
-# It is downloaded once (about 90 MB) and then cached on your computer.
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 
@@ -16,9 +14,6 @@ class Embedder:
     """Wraps a Sentence Transformers model."""
 
     def __init__(self, model_name: str = DEFAULT_EMBEDDING_MODEL):
-        # Imported here, not at the top of the file, because loading this
-        # library takes several seconds. Code that never embeds (and the unit
-        # tests, which use a fake embedder) stays fast.
         from sentence_transformers import SentenceTransformer
 
         self._model = SentenceTransformer(model_name)

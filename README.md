@@ -41,7 +41,6 @@ The project is built phase by phase; dependencies are added only when a phase ne
 AgroSage/
 ├── src/agrosage/      # Application code (the installable Python package)
 │   ├── config.py      # Reads settings and secrets from .env / environment
-│   ├── assistant.py   # AgroAssistant: plain Gemini chat (no tools)
 │   ├── tools.py       # The agent's tools: document search and weather
 │   ├── agent.py       # AgroAgent: the Google ADK agent that chooses tools
 │   ├── cli.py         # Terminal chat with the agent

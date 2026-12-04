@@ -6,8 +6,7 @@ The chat talks to the AgroSage agent, which decides for each question whether
 to search your documents, check the weather, or answer directly.
 """
 
-from agrosage.agent import AgentAnswer, AgroAgent
-from agrosage.assistant import AssistantError
+from agrosage.agent import AgentAnswer, AgroAgent, AssistantError
 from agrosage.config import ConfigError, get_settings
 from agrosage.tools import load_knowledge_tool
 
@@ -45,7 +44,7 @@ def main() -> int:
     while True:
         try:
             question = input("\nYou: ").strip()
-        except (EOFError, KeyboardInterrupt):  # Ctrl+Z / Ctrl+C
+        except (EOFError, KeyboardInterrupt):
             break
 
         if question.lower() in {"exit", "quit"}:
@@ -56,7 +55,6 @@ def main() -> int:
         try:
             print(f"\nAgroSage: {format_answer(agent.ask(question))}")
         except AssistantError as exc:
-            # Show the problem but keep the chat running.
             print(f"\nSorry, something went wrong: {exc}")
 
     print("\nGoodbye!")

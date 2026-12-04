@@ -7,9 +7,8 @@ server needs to be running. The agent is replaced by a fake.
 import pytest
 from fastapi.testclient import TestClient
 
-from agrosage.agent import AgentAnswer
+from agrosage.agent import AgentAnswer, AssistantError
 from agrosage.api import MAX_MESSAGE_LENGTH, create_app
-from agrosage.assistant import AssistantError
 from agrosage.rag.pipeline import Source
 
 
@@ -62,7 +61,7 @@ def test_chat_returns_answer_tools_and_sources(client, agent):
 def test_chat_creates_a_session_id_when_none_is_sent(client, agent):
     body = client.post("/chat", json={"message": "Hello"}).json()
 
-    assert len(body["session_id"]) == 32  # a random hex id
+    assert len(body["session_id"]) == 32
     assert agent.calls[0][1] == body["session_id"]
 
 
@@ -78,10 +77,10 @@ def test_chat_keeps_the_session_id_it_is_given(client, agent):
 @pytest.mark.parametrize(
     "payload",
     [
-        {},  # message missing
-        {"message": ""},  # empty
-        {"message": "   "},  # only spaces
-        {"message": "x" * (MAX_MESSAGE_LENGTH + 1)},  # too long
+        {},
+        {"message": ""},
+        {"message": "   "},
+        {"message": "x" * (MAX_MESSAGE_LENGTH + 1)},
     ],
 )
 def test_invalid_messages_are_rejected(client, agent, payload):

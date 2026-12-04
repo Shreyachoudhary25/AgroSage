@@ -21,9 +21,6 @@ def make_knowledge_tool(embedder, top_k=1):
     return KnowledgeTool(Retriever(store, embedder, top_k=top_k))
 
 
-# --- search_farming_documents ----------------------------------------------
-
-
 def test_search_returns_numbered_excerpts(fake_embedder):
     tool = make_knowledge_tool(fake_embedder)
 
@@ -71,9 +68,6 @@ def test_search_without_knowledge_base_reports_no_results():
     assert "No documents" in result["message"]
 
 
-# --- load_knowledge_tool ---------------------------------------------------
-
-
 def test_load_knowledge_tool_without_index_gives_an_empty_tool(tmp_path):
     tool = load_knowledge_tool(index_dir=tmp_path)
 
@@ -90,11 +84,6 @@ def test_load_knowledge_tool_with_damaged_index_gives_an_empty_tool(tmp_path):
 
 def test_chunk_count_reports_knowledge_base_size(fake_embedder):
     assert make_knowledge_tool(fake_embedder).chunk_count == 2
-
-
-# --- get_weather_forecast --------------------------------------------------
-# monkeypatch swaps the real functions for fakes during one test, so the tool
-# is tested without the internet.
 
 
 def test_weather_tool_returns_report_text(monkeypatch):

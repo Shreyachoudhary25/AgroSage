@@ -39,7 +39,7 @@ class KnowledgeTool:
     def __init__(self, retriever: Retriever | None):
         """retriever is None when no knowledge base has been built yet."""
         self._retriever = retriever
-        self.retrieved: list[SearchResult] = []  # everything found this question
+        self.retrieved: list[SearchResult] = []
 
     @property
     def chunk_count(self) -> int:
@@ -78,7 +78,6 @@ class KnowledgeTool:
                 "message": "The documents contain nothing relevant to this query.",
             }
 
-        # Numbers continue across searches in one question, so [3] is unique.
         first_number = len(self.retrieved) + 1
         self.retrieved.extend(results)
         return {
@@ -111,8 +110,6 @@ def load_knowledge_tool(index_dir: Path = INDEX_DIR) -> KnowledgeTool:
         logger.warning("Knowledge base could not be loaded: %s", exc)
         return KnowledgeTool(retriever=None)
 
-    # Imported here because loading the embedding model takes a few seconds,
-    # and it is only needed when a knowledge base exists.
     from agrosage.rag.embedder import Embedder
 
     return KnowledgeTool(Retriever(store, Embedder()))
@@ -140,7 +137,6 @@ def get_weather_forecast(place: str, days: int = 3) -> dict:
         return {"status": "error", "message": str(exc)}
     return {
         "status": "success",
-        # The model does not know the date, so we tell it which day is today.
         "today": report.forecast[0].date,
         "report": format_report(report),
     }

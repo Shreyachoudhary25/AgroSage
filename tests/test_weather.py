@@ -16,7 +16,6 @@ from agrosage.weather import (
     get_weather,
 )
 
-# Trimmed copies of real Open-Meteo replies.
 GEOCODING_REPLY = {
     "results": [
         {
@@ -95,7 +94,7 @@ def test_forecast_request_uses_coordinates_from_geocoding():
 
 
 def test_unknown_place_raises_weather_error():
-    client = make_client(geocoding={"generationtime_ms": 0.1})  # no "results"
+    client = make_client(geocoding={"generationtime_ms": 0.1})
 
     with pytest.raises(WeatherError, match="No place called 'Atlantis'"):
         get_weather("Atlantis", client=client)
@@ -135,7 +134,7 @@ def test_network_failure_raises_weather_error():
 
 
 def test_unexpected_reply_raises_weather_error():
-    client = make_client(forecast={"current": {}})  # missing fields
+    client = make_client(forecast={"current": {}})
 
     with pytest.raises(WeatherError, match="unexpected reply"):
         get_weather("Pune", client=client)

@@ -15,11 +15,8 @@ import streamlit as st
 from agrosage import api_client
 from agrosage.api_client import BackendError
 
-# Where the FastAPI backend runs. Override with the AGROSAGE_API_URL
-# environment variable if you start the backend on another port or machine.
 API_URL = os.environ.get("AGROSAGE_API_URL", "http://127.0.0.1:8000").rstrip("/")
 
-# Friendly names for the agent's tools, shown under each answer.
 TOOL_LABELS = {
     "search_farming_documents": "Searched your documents",
     "get_weather_forecast": "Checked the weather",
@@ -27,11 +24,10 @@ TOOL_LABELS = {
 
 st.set_page_config(page_title="AgroSage", page_icon="🌾")
 
-# --- State that survives reruns ---------------------------------------------
 if "messages" not in st.session_state:
-    st.session_state.messages = []  # list of {"role", "content", "tools", "sources"}
+    st.session_state.messages = []
 if "session_id" not in st.session_state:
-    st.session_state.session_id = None  # set by the backend's first reply
+    st.session_state.session_id = None
 
 
 def show_details(tools: list[str], sources: list[dict]) -> None:
@@ -45,7 +41,6 @@ def show_details(tools: list[str], sources: list[dict]) -> None:
                 st.markdown(f"- {source['source']}, page {source['page']}")
 
 
-# --- Sidebar: backend status and controls -----------------------------------
 with st.sidebar:
     st.header("AgroSage")
     try:
@@ -68,7 +63,6 @@ with st.sidebar:
         st.session_state.session_id = None
         st.rerun()
 
-# --- Main area: the conversation ---------------------------------------------
 st.title("🌾 AgroSage")
 st.caption("Ask about crops, soil, irrigation, fertilizers, weather, and farming practices.")
 
@@ -90,7 +84,6 @@ if question:
                     API_URL, question, st.session_state.session_id
                 )
         except BackendError as exc:
-            # Shown once; not saved to the history, so a retry starts clean.
             st.error(f"Sorry, something went wrong: {exc}")
         else:
             st.session_state.session_id = reply.session_id

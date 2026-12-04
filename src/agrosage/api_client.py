@@ -9,8 +9,6 @@ from dataclasses import dataclass
 
 import httpx
 
-# The agent may call Gemini several times for one question, so allow plenty
-# of time before giving up on a reply.
 CHAT_TIMEOUT_SECONDS = 120
 HEALTH_TIMEOUT_SECONDS = 5
 
@@ -25,7 +23,7 @@ class ChatReply:
 
     answer: str
     tools_used: list[str]
-    sources: list[dict]  # each is {"source": "file.pdf", "page": 3}
+    sources: list[dict]
     session_id: str
 
 
@@ -33,7 +31,7 @@ def _error_detail(response: httpx.Response) -> str:
     """Pull the human-readable reason out of an error reply."""
     try:
         detail = response.json().get("detail")
-    except ValueError:  # the reply was not JSON
+    except ValueError:
         detail = None
     return detail if isinstance(detail, str) else f"HTTP {response.status_code}"
 

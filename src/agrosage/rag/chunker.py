@@ -11,8 +11,8 @@ from dataclasses import dataclass
 
 from agrosage.rag.pdf_loader import PageText
 
-DEFAULT_CHUNK_SIZE = 1000  # characters (roughly 150-200 words)
-DEFAULT_OVERLAP = 200  # characters shared between neighbouring chunks
+DEFAULT_CHUNK_SIZE = 1000
+DEFAULT_OVERLAP = 200
 
 
 @dataclass(frozen=True)
@@ -20,8 +20,8 @@ class Chunk:
     """A piece of text small enough to embed, with its origin for citations."""
 
     text: str
-    source: str  # PDF file name
-    page: int  # page number, starting at 1
+    source: str
+    page: int
 
 
 def split_text(
@@ -40,7 +40,6 @@ def split_text(
     if overlap < 0 or overlap > chunk_size // 2:
         raise ValueError("overlap must be between 0 and half of chunk_size.")
 
-    # Collapse line breaks and repeated spaces that PDFs often contain.
     text = " ".join(text.split())
 
     pieces = []
@@ -48,14 +47,13 @@ def split_text(
     while start < len(text):
         end = min(start + chunk_size, len(text))
         if end < len(text):
-            # Prefer to stop at the last space in the second half of the window.
             space = text.rfind(" ", start + chunk_size // 2, end)
             if space != -1:
                 end = space
         pieces.append(text[start:end].strip())
         if end == len(text):
             break
-        start = end - overlap  # step back so neighbouring chunks overlap
+        start = end - overlap
     return [piece for piece in pieces if piece]
 
 

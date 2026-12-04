@@ -147,7 +147,6 @@ AgroSage/
 ├── src/agrosage/              Application code (an installable Python package)
 │   ├── __init__.py            Marks the folder as a package; holds the version
 │   ├── config.py              Settings: API key, model name, data folder paths
-│   ├── assistant.py           AgroAssistant: plain Gemini chat session (no tools)
 │   ├── tools.py               The agent's tools: document search and weather
 │   ├── agent.py               AgroAgent: the ADK agent that chooses tools
 │   ├── cli.py                 Terminal chat with the agent
@@ -161,7 +160,7 @@ AgroSage/
 │       ├── chunker.py         Step 2: page text -> overlapping chunks
 │       ├── embedder.py        Step 3: text -> vectors
 │       ├── vector_store.py    Step 4: FAISS index (add, search, save, load)
-│       └── pipeline.py        Step 5: build_index and RagAssistant
+│       └── pipeline.py        Step 5: build_index and Retriever
 ├── tests/                     Pytest tests (one test file per module)
 │   └── conftest.py            Shared test helpers: tiny PDF maker, fake embedder
 ├── docs/PROJECT_GUIDE.md      This document
@@ -232,8 +231,12 @@ take effect without reinstalling. `[dev]` adds the development-only tools
 | File | What it contains |
 |---|---|
 | `config.py` | `Settings` (API key + model name), `get_settings()` which loads `.env` and raises `ConfigError` with a helpful message if the key is missing. |
-| `assistant.py` | `SYSTEM_INSTRUCTION` (the assistant's role), `AgroAssistant` (opens one Gemini chat session), `ask()` (sends a message, returns text, converts API failures into `AssistantError`). |
+| `assistant.py` (later removed) | A first, plain chat class, `AgroAssistant`: one Gemini chat session with a system instruction and an `ask()` method. |
 | `cli.py` | The terminal chat loop. |
+
+> **Note:** `assistant.py` was the stepping stone for this phase. Once the
+> agent replaced it in Phase 5, nothing used it, so it was deleted in the
+> final cleanup. The ideas below still apply; they now live in `agent.py`.
 
 **Key ideas:**
 
@@ -246,14 +249,15 @@ take effect without reinstalling. `[dev]` adds the development-only tools
   `.env` is git-ignored; `.env.example` documents what is needed.
 - **Temporary failures and timeouts:** Gemini sometimes answers
   `503 high demand`. By default the SDK neither retries nor sets a time limit,
-  so `AgroAssistant` configures both when it creates the client: up to 3
-  attempts with growing pauses (`HttpRetryOptions`), and a 30-second timeout
-  per request so an unanswered request cannot freeze the chat. Using the SDK's
-  own retry feature avoids writing a retry loop by hand. Any failure that
-  remains ends up as a readable `AssistantError`.
-- **Dependency injection for testing:** `AgroAssistant` accepts an optional
-  `client`. Tests pass a fake client, so they need no key, no internet, and
-  cost nothing.
+  so the code configures both when it creates the model (today in
+  `build_agent()` in `agent.py`): up to 3 attempts with growing pauses
+  (`HttpRetryOptions`), and a 30-second timeout per request so an unanswered
+  request cannot freeze the chat. Using the SDK's own retry feature avoids
+  writing a retry loop by hand. Any failure that remains ends up as a readable
+  `AssistantError`.
+- **Dependency injection for testing:** classes accept their outside
+  dependency as an optional argument (a Gemini client then, the ADK `runner`
+  now). Tests pass a fake, so they need no key, no internet, and cost nothing.
 
 ### Phase 3: RAG pipeline
 
@@ -273,15 +277,22 @@ The pipeline has two halves.
 | 4 | `rag/vector_store.py` | `VectorStore.add()`, `.save()` | Stores vectors in a FAISS index and writes two files: `index.faiss` (vectors) and `chunks.json` (text + sources). |
 | glue | `rag/pipeline.py` | `build_index()` | Runs steps 1 to 4 for every PDF in `data/pdfs/`, skipping bad files, and returns an `IngestReport`. |
 
-**B. Answering (every question):** `RagAssistant.ask()` in `rag/pipeline.py`
+**B. Retrieval (whenever the documents are searched):** `Retriever.search()`
+in `rag/pipeline.py`
 
-1. `retrieve()` embeds the question, asks FAISS for the top 4 chunks, and
-   drops any scoring under 0.3.
-2. `build_prompt()` writes the numbered excerpts and the question into one message.
-3. `AgroAssistant.ask()` sends it to Gemini.
-4. A `RagAnswer(text, sources)` comes back. `cited_numbers()` reads the
-   citations in the answer (`[1]`, `[2, 3]`) so that only the excerpts Gemini
-   actually used are listed, as unique `(file, page)` pairs.
+1. The question is embedded into a vector.
+2. FAISS returns the top 4 closest chunks.
+3. Chunks scoring under 0.3 are dropped as irrelevant.
+
+Two small helpers in the same file turn results into citations:
+`cited_numbers()` reads the citations in an answer (`[1]`, `[2, 3]`), and
+`unique_sources()` lists each `(file, page)` once. Together they make sure
+only the excerpts Gemini actually used are shown as sources.
+
+> **Note:** in Phase 3 a class called `RagAssistant` did the whole job with a
+> fixed recipe: always retrieve, paste the excerpts into a prompt, ask Gemini.
+> From Phase 5 the agent decides when to search and calls the retriever through
+> a tool, so `RagAssistant` was unused and was deleted in the final cleanup.
 
 **Key ideas:**
 
@@ -352,7 +363,7 @@ available tools and Gemini picks, per question, none, one, or several.
 |---|---|
 | `tools.py` | `KnowledgeTool.search_farming_documents(query)` returns numbered excerpts from the PDFs. `get_weather_forecast(place, days)` returns the weather report text plus today's date. Both return a dict with a `status`, and report problems instead of raising errors. |
 | `agent.py` | `AGENT_INSTRUCTION` (the rules the agent follows), `build_agent()` (creates the ADK `Agent`: model + instruction + tools), `AgroAgent` (wraps ADK's event stream behind one `ask()` method), `AgentAnswer` (text, tools used, sources). |
-| `rag/pipeline.py` | New `Retriever` class: the search half of RAG on its own, shared by `RagAssistant` and the agent's tool. |
+| `rag/pipeline.py` | New `Retriever` class: the search half of RAG on its own, used by the agent's document-search tool. |
 | `cli.py` | Now chats with `AgroAgent` and prints which tools were used. |
 
 **The four ADK building blocks:**
@@ -395,8 +406,19 @@ available tools and Gemini picks, per question, none, one, or several.
   struggling model fails with a clear message in about a minute and a half
   per request instead of stalling for many minutes.
 
-`AgroAssistant` and `RagAssistant` (Phases 2 and 3) are no longer used by the
-chat, but remain as the simplest working examples of plain chat and manual RAG.
+### Final cleanup
+
+After Phase 7 the code was trimmed to what the finished app uses:
+
+- **Removed unused code:** `assistant.py` (the Phase 2 plain-chat class) and
+  `RagAssistant`, `build_prompt()`, and `RagAnswer` (the Phase 3 manual RAG
+  flow), together with their tests. The agent replaced both.
+- **Moved three small items** that the agent still needed from
+  `assistant.py` into `agent.py`: `AssistantError`, `REQUEST_TIMEOUT_SECONDS`,
+  and `MAX_ATTEMPTS`.
+- **Removed all `#` comments** from the Python files. The `"""docstrings"""`
+  at the top of each file, class, and function remain, and this guide holds
+  the explanations the comments used to give.
 
 ### Phase 6: FastAPI backend
 

@@ -29,7 +29,6 @@ def test_long_text_is_split_within_size_limit():
 
     assert len(pieces) > 1
     assert all(len(piece) <= 100 for piece in pieces)
-    # Nothing is lost: every word appears in at least one chunk.
     assert all(any(word in piece.split() for piece in pieces) for word in text.split())
 
 
@@ -38,7 +37,6 @@ def test_neighbouring_chunks_overlap():
 
     pieces = split_text(text, chunk_size=100, overlap=20)
 
-    # The start of chunk 2 repeats text from the end of chunk 1.
     assert pieces[1].split()[0] in pieces[0].split()
 
 

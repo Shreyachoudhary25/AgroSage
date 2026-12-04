@@ -15,8 +15,8 @@ class PdfError(Exception):
 class PageText:
     """The text of one PDF page, plus where it came from."""
 
-    source: str  # file name, e.g. "rice_guide.pdf"
-    page: int  # page number, starting at 1 (as a human would count)
+    source: str
+    page: int
     text: str
 
 

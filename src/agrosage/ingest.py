@@ -14,7 +14,6 @@ def main() -> int:
     PDF_DIR.mkdir(parents=True, exist_ok=True)
 
     print(f"Reading PDFs from {PDF_DIR} ...")
-    # Check before loading the embedding model, which takes several seconds.
     if not any(PDF_DIR.glob("*.pdf")):
         print(f"Nothing indexed: no PDF files in {PDF_DIR}. Add some and run again.")
         return 1

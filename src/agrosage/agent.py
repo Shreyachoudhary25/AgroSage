@@ -20,13 +20,19 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
-from agrosage.assistant import MAX_ATTEMPTS, REQUEST_TIMEOUT_SECONDS, AssistantError
 from agrosage.config import Settings
 from agrosage.rag.pipeline import Source, cited_numbers, unique_sources
 from agrosage.tools import KnowledgeTool, get_weather_forecast
 
 APP_NAME = "agrosage"
-USER_ID = "local-user"  # one user for now; the web app can pass real ids later
+USER_ID = "local-user"
+REQUEST_TIMEOUT_SECONDS = 30
+MAX_ATTEMPTS = 3
+
+
+class AssistantError(Exception):
+    """Raised when the agent cannot produce an answer."""
+
 
 AGENT_INSTRUCTION = (
     "You are AgroSage, a helpful agricultural assistant. You answer questions "
@@ -57,18 +63,15 @@ class AgentAnswer:
     """The agent's reply, plus what it did to produce it."""
 
     text: str
-    tools_used: list[str]  # names of the tools called, in order
-    sources: list[Source]  # document pages the answer cites (may be empty)
+    tools_used: list[str]
+    sources: list[Source]
 
 
 def build_agent(settings: Settings, knowledge_tool: KnowledgeTool) -> Agent:
     """Create the ADK agent: Gemini + instructions + our two tools."""
     model = Gemini(
         model=settings.gemini_model,
-        # Retry temporary failures such as "503 high demand".
         retry_options=types.HttpRetryOptions(attempts=MAX_ATTEMPTS),
-        # Extra options passed to the underlying Gemini client: the API key
-        # from our settings, and a timeout so a request can never hang forever.
         client_kwargs={
             "api_key": settings.google_api_key,
             "http_options": types.HttpOptions(timeout=REQUEST_TIMEOUT_SECONDS * 1000),
@@ -110,7 +113,6 @@ class AgroAgent:
         self._runner = runner or Runner(
             app_name=APP_NAME,
             agent=build_agent(settings, self._knowledge_tool),
-            # Keeps conversations in memory; they are lost when the program exits.
             session_service=InMemorySessionService(),
             auto_create_session=True,
         )
@@ -140,21 +142,16 @@ class AgroAgent:
             for event in self._runner.run(
                 user_id=USER_ID, session_id=session_id, new_message=message
             ):
-                # Events arrive in order: tool calls, tool results, then the reply.
                 for call in event.get_function_calls():
                     tools_used.append(call.name)
                 if event.is_final_response() and event.content and event.content.parts:
                     text = "".join(part.text or "" for part in event.content.parts)
         except Exception as exc:
-            # ADK can raise errors from Gemini, the network, or a tool. At this
-            # boundary we turn all of them into one readable error.
             raise AssistantError(f"The agent could not answer: {exc}") from exc
 
         if not text.strip():
             raise AssistantError("The agent returned an empty response.")
 
-        # Keep only the excerpts the answer cites; if none are cited but
-        # documents were searched, list everything that was retrieved.
         retrieved = self._knowledge_tool.retrieved
         cited = cited_numbers(text)
         used = [r for n, r in enumerate(retrieved, start=1) if n in cited]

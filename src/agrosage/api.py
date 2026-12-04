@@ -18,16 +18,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from agrosage.agent import AgroAgent
-from agrosage.assistant import AssistantError
+from agrosage.agent import AgroAgent, AssistantError
 from agrosage.config import get_settings
 from agrosage.tools import load_knowledge_tool
 
-MAX_MESSAGE_LENGTH = 2000  # characters; rejects accidental huge inputs
-
-# --- Request and response shapes -------------------------------------------
-# Pydantic models describe the JSON the API accepts and returns. FastAPI uses
-# them to validate requests automatically and to generate the /docs page.
+MAX_MESSAGE_LENGTH = 2000
 
 
 class ChatRequest(BaseModel):
@@ -72,9 +67,6 @@ class HealthResponse(BaseModel):
     knowledge_base_chunks: int
 
 
-# --- The application --------------------------------------------------------
-
-
 def create_app(agent: AgroAgent | None = None, knowledge_base_chunks: int = 0) -> FastAPI:
     """Build the FastAPI application.
 
@@ -83,21 +75,14 @@ def create_app(agent: AgroAgent | None = None, knowledge_base_chunks: int = 0) -
             real agent is built once, when the server starts.
         knowledge_base_chunks: Reported by /health when `agent` is supplied.
     """
-    # Things the endpoints share. Filled in at startup.
     state = {"agent": agent, "chunks": knowledge_base_chunks}
 
-    # The agent keeps per-question notes (which excerpts it retrieved), so two
-    # questions must not run at the same moment. The lock makes requests take
-    # turns. That is fine for a small app; a busy service would instead create
-    # one agent per request.
     agent_lock = threading.Lock()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         """Runs once when the server starts (before `yield`) and once on exit."""
         if state["agent"] is None:
-            # Raises ConfigError with a helpful message if the API key is
-            # missing, which stops the server from starting half-configured.
             settings = get_settings()
             knowledge_tool = load_knowledge_tool()
             state["agent"] = AgroAgent(settings, knowledge_tool)
@@ -121,18 +106,14 @@ def create_app(agent: AgroAgent | None = None, knowledge_base_chunks: int = 0) -
         """Send one message to the agent and return its answer."""
         message = request.message.strip()
         if not message:
-            # 422 = the request was understood but its content is not usable.
             raise HTTPException(status_code=422, detail="Message must not be blank.")
 
-        # A new conversation gets a random id; the client sends it back later.
         session_id = request.session_id or uuid.uuid4().hex
 
         try:
             with agent_lock:
                 answer = state["agent"].ask(message, session_id=session_id)
         except AssistantError as exc:
-            # 502 = this server is fine, but a service it depends on (Gemini)
-            # failed. The client can show the message and let the user retry.
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
         return ChatResponse(
@@ -145,6 +126,4 @@ def create_app(agent: AgroAgent | None = None, knowledge_base_chunks: int = 0) -
     return app
 
 
-# Uvicorn looks for this variable:  uvicorn agrosage.api:app
-# Creating the app is cheap; the agent itself is built later, at startup.
 app = create_app()
