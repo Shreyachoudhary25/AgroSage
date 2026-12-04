@@ -4,7 +4,7 @@ A step-by-step record of how AgroSage is built: what each technology is, why it
 was chosen, what every file does, and the exact commands used. It is updated at
 the end of every phase.
 
-**Status:** Phases 1 to 3 complete. Phases 4 to 7 planned.
+**Status:** Phases 1 to 4 complete. Phases 5 to 7 planned.
 
 ## Contents
 
@@ -56,7 +56,14 @@ It combines three ideas:
  (FAISS + PDFs)        (weather API)
 ```
 
-### What exists today (after Phase 3)
+### What exists today (after Phase 4)
+
+The chat and the weather lookup are still separate commands. Phase 5 joins
+them: the agent will call the weather lookup itself when a question needs it.
+
+```
+ You (terminal) --> weather.py --> Open-Meteo API   (python -m agrosage.weather Pune)
+```
 
 ```
  You (terminal)
@@ -104,7 +111,8 @@ source list, so you can always tell a document-backed answer from a general one.
 | **Sentence Transformers** | Library of embedding models. | Turns text into vectors that capture meaning. Runs locally and free. | 3 |
 | **FAISS** (`faiss-cpu`) | Vector similarity search library from Meta. | Finds the chunks closest in meaning to a question, locally, with no server. | 3 |
 | **NumPy** | Numerical array library. | The array format both the embedder and FAISS use. | 3 |
-| **Weather API** | A web service returning weather data. | Lets the assistant answer weather questions. | 4 (planned) |
+| **Open-Meteo API** | A free weather web service. | Supplies current weather and forecasts. Needs no account or API key. | 4 |
+| **httpx** | HTTP client library. | Sends the requests to Open-Meteo; has a built-in way to fake replies in tests. | 4 |
 | **Google ADK** | Google's Agent Development Kit. | Lets Gemini choose and call tools by itself. | 5 (planned) |
 | **FastAPI** | Web framework for building APIs. | Exposes the assistant over HTTP. | 6 (planned) |
 | **Streamlit** | Library for building web UIs in Python. | The chat page in the browser. | 7 (planned) |
@@ -124,6 +132,7 @@ AgroSage/
 │   ├── assistant.py           AgroAssistant: the Gemini chat session
 │   ├── cli.py                 Terminal chat (uses RAG when an index exists)
 │   ├── ingest.py              Command that builds the knowledge base from PDFs
+│   ├── weather.py             Weather lookup by place name (Open-Meteo)
 │   └── rag/                   The RAG pipeline, one small file per step
 │       ├── pdf_loader.py      Step 1: PDF -> text per page
 │       ├── chunker.py         Step 2: page text -> overlapping chunks
@@ -272,11 +281,43 @@ The pipeline has two halves.
 - Search is exact (`IndexFlatIP`), which is fast enough for thousands of chunks.
 - Scanned (image-only) PDFs are skipped; OCR is out of scope.
 
-### Phases 4 to 7 (planned)
+### Phase 4: Weather integration
+
+**Goal:** get current weather and a short forecast for a place name.
+
+**Dependency added:** `httpx`. **Service:** Open-Meteo (free, no API key).
+
+Everything is in one file, `weather.py`. A lookup takes two web requests:
+
+```
+"Pune" --(1. geocoding API)--> latitude 18.52, longitude 73.86
+       --(2. forecast API)---> current weather + daily forecast
+```
+
+| Function / class | What it does |
+|---|---|
+| `find_location(place, client)` | Request 1. Turns a place name into a `Location` (name, region, country, coordinates). Unknown names raise `WeatherError`. |
+| `get_weather(place, days=3)` | Runs both requests and returns a `WeatherReport`: conditions now plus a `DailyForecast` per day (1 to 7 days). |
+| `_get_json(client, url, params)` | Makes one request with a 15-second timeout and converts every failure (timeout, no network, HTTP error, bad JSON) into a `WeatherError`. |
+| `describe_code(code)` | Open-Meteo reports the sky as a number (WMO code, e.g. `63`). This turns it into words ("Rain") using the `WEATHER_CODES` table. |
+| `format_report(report)` | Renders a report as readable text. Used by the terminal command now and by the agent's weather tool in Phase 5. |
+| `main()` | The command `python -m agrosage.weather <place>`. |
+
+**Key ideas:**
+
+- **Why two requests?** Forecast services work with coordinates, not names,
+  so the name must be converted first. This is called *geocoding*.
+- **`timezone=auto`** makes the service return dates in the place's own
+  timezone, so "today" means today for the farmer there.
+- **Testing without the internet:** `get_weather` accepts an optional HTTP
+  client. Tests pass one built on `httpx.MockTransport`, where a small function
+  plays the server and returns saved copies of real replies.
+- **No secrets:** Open-Meteo needs no key, so nothing was added to `.env`.
+
+### Phases 5 to 7 (planned)
 
 | Phase | Goal |
 |---|---|
-| 4 | Weather API integration: a function that returns current weather / forecast for a place. |
 | 5 | Google ADK agent with two tools: knowledge retrieval (Phase 3) and weather (Phase 4). |
 | 6 | FastAPI backend exposing a chat endpoint. |
 | 7 | Streamlit chat page that talks to the FastAPI backend. |
@@ -310,6 +351,12 @@ python -m agrosage.ingest
 python -m agrosage.cli
 ```
 
+**Look up the weather:**
+
+```powershell
+python -m agrosage.weather Pune
+```
+
 ---
 
 ## 7. Design rules followed throughout
@@ -319,7 +366,8 @@ python -m agrosage.cli
 - **No secrets in code:** keys live in `.env`, which Git ignores.
 - **Small modules:** each file does one job and can be read on its own.
 - **Errors are explained:** each area has its own exception
-  (`ConfigError`, `AssistantError`, `PdfError`, `VectorStoreError`, `RagError`)
+  (`ConfigError`, `AssistantError`, `PdfError`, `VectorStoreError`, `RagError`,
+  `WeatherError`)
   with a message that says what to do.
 - **Tests never call real services:** Gemini and the embedding model are
   replaced by small fakes, so tests are fast, free, and repeatable.
@@ -340,6 +388,8 @@ python -m agrosage.cli
 | **Embedding / vector** | A list of numbers representing the meaning of a text. |
 | **Cosine similarity** | A score for how close two vectors point; near 1 means similar meaning. |
 | **Vector store / index** | A structure that stores vectors and finds the nearest ones quickly (here, FAISS). |
+| **Geocoding** | Converting a place name into latitude and longitude. |
+| **WMO weather code** | A standard number describing sky conditions (0 = clear, 63 = rain, 95 = thunderstorm). |
 | **Top-k** | The k best search results (here k = 4). |
 | **Prompt** | The full text sent to the LLM. |
 | **System instruction** | A standing instruction that sets the LLM's role. |
@@ -362,4 +412,5 @@ python -m agrosage.cli
 | `No PDF files found in data\pdfs` | Put at least one `.pdf` in that folder, and run the command from the project folder. |
 | `... has no extractable text` | The PDF is scanned images. It needs OCR, which this project does not do. |
 | Chat says `No knowledge base found` | Run `python -m agrosage.ingest` first. |
+| `No place called '...' was found` | The geocoding service does not know that name. Check the spelling or try the nearest larger town. |
 | First ingest is slow | The embedding model is being downloaded (about 90 MB). Later runs use the cached copy. |

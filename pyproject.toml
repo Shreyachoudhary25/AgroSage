@@ -22,6 +22,7 @@ dependencies = [
     "sentence-transformers>=3.0",  # Phase 3: turns text into embedding vectors
     "faiss-cpu>=1.8",              # Phase 3: fast similarity search over vectors
     "numpy>=1.26",                 # Phase 3: array type used by embeddings and FAISS
+    "httpx>=0.27",                 # Phase 4: HTTP client for calling the weather API
 ]
 
 [project.optional-dependencies]
