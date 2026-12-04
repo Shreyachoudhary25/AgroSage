@@ -4,7 +4,7 @@ A step-by-step record of how AgroSage is built: what each technology is, why it
 was chosen, what every file does, and the exact commands used. It is updated at
 the end of every phase.
 
-**Status:** Phases 1 to 6 complete. Phase 7 planned.
+**Status:** All 7 phases complete.
 
 ## Contents
 
@@ -37,16 +37,16 @@ It combines three ideas:
 
 ## 2. Architecture
 
-### The finished system (target)
+### The finished system
 
 ```
  You (browser)
       |
       v
- Streamlit chat page        <- Phase 7: the user interface
-      |  HTTP requests
+ Streamlit chat page        <- Phase 7: the user interface (ui.py)
+      |  HTTP requests, sent by api_client.py
       v
- FastAPI backend            <- Phase 6: the web API
+ FastAPI backend            <- Phase 6: the web API (api.py)
       |
       v
  ADK agent (Gemini)         <- Phase 5: decides which tool to call
@@ -56,15 +56,15 @@ It combines three ideas:
  (FAISS + PDFs)        (weather API)
 ```
 
-### What exists today (after Phase 6)
+### The same system in more detail
 
-There are now two ways in: the terminal chat, and the web API. Both use the
-same agent.
+There are two ways in: the terminal chat, and the web page (through the
+API). Both use the same agent.
 
 ```
- You (terminal)          Any HTTP client (browser /docs page, Streamlit later)
+ You (terminal)          You (browser) --> ui.py (Streamlit) --> api_client.py
       |                        |
-      v                        v
+      v                        v  HTTP
  cli.py (chat loop)      api.py (FastAPI: POST /chat, GET /health)
       |                        |
       +-----------+------------+
@@ -133,7 +133,7 @@ saying so. You can always tell a document-backed answer from a general one.
 | **FastAPI** | Web framework for building APIs. | Exposes the agent over HTTP, validates requests, and generates interactive docs. | 6 |
 | **Uvicorn** | A web server for Python apps. | The program that actually listens on a port and runs the FastAPI app. | 6 |
 | **Pydantic** | Data validation library (installed with FastAPI). | Describes the shape of request and response JSON. | 6 |
-| **Streamlit** | Library for building web UIs in Python. | The chat page in the browser. | 7 (planned) |
+| **Streamlit** | Library for building web pages in pure Python. | The chat page in the browser, with no HTML or JavaScript to write. | 7 |
 
 The embedding model is `sentence-transformers/all-MiniLM-L6-v2`: small (about
 90 MB), fast on a normal CPU, and good enough for English document search.
@@ -152,6 +152,8 @@ AgroSage/
 │   ├── agent.py               AgroAgent: the ADK agent that chooses tools
 │   ├── cli.py                 Terminal chat with the agent
 │   ├── api.py                 FastAPI backend: /health and /chat
+│   ├── api_client.py          HTTP client the page uses to call the backend
+│   ├── ui.py                  Streamlit chat page
 │   ├── ingest.py              Command that builds the knowledge base from PDFs
 │   ├── weather.py             Weather lookup by place name (Open-Meteo)
 │   └── rag/                   The RAG pipeline, one small file per step
@@ -456,11 +458,72 @@ uvicorn agrosage.api:app
 `app`". Add `--reload` while developing to restart automatically on code
 changes.
 
-### Phase 7 (planned)
+### Phase 7: Streamlit chat page
 
-| Phase | Goal |
+**Goal:** a chat page in the browser that talks to the FastAPI backend.
+
+**Dependency added:** `streamlit`.
+
+| File | What it contains |
 |---|---|
-| 7 | Streamlit chat page that talks to the FastAPI backend. |
+| `api_client.py` | `check_health()` and `send_message()`: the only code that knows how to call the backend over HTTP. Every failure (backend down, slow, error reply) becomes a `BackendError` with a message that is safe to show. Returns a `ChatReply`. |
+| `ui.py` | The page itself: sidebar with backend status and a "New conversation" button, the chat history, the input box, and under each answer the tools used and an expandable Sources list. |
+
+**How Streamlit works (the one idea to remember).** The whole `ui.py` script
+runs again from top to bottom every time you do something on the page.
+Ordinary variables are therefore forgotten between interactions. Anything
+that must last is stored in `st.session_state`, which survives reruns:
+
+| Stored in `st.session_state` | Why |
+|---|---|
+| `messages` | The chat history to redraw on every rerun. |
+| `session_id` | The conversation id from the backend, sent with each new message so the agent remembers the conversation. |
+
+**What happens when you send a message:**
+
+1. Streamlit reruns `ui.py`; `st.chat_input` returns your text.
+2. The message is added to `messages` and drawn.
+3. `api_client.send_message()` POSTs it to `http://127.0.0.1:8000/chat`,
+   with the current `session_id`, while a "Thinking..." spinner shows.
+4. The backend runs the agent and replies with JSON.
+5. The page draws the answer, the tool labels, and the sources, then saves
+   the reply to `messages` and remembers the returned `session_id`.
+
+**Key ideas:**
+
+- **The page holds no AI logic.** It never imports the agent or sees the API
+  key. It only sends HTTP requests, which is exactly what any other front end
+  would do.
+- **Two programs, two terminals.** The backend (`uvicorn`) and the page
+  (`streamlit`) are separate processes. The page shows a clear message, and
+  disables the input box, when the backend is not running.
+- **Why a separate `api_client.py`?** It keeps HTTP details out of the page,
+  and it can be tested with a fake backend and no browser.
+- **Errors are shown, not saved.** A failed answer appears as an error box
+  but is not added to the history, so retrying starts clean.
+- **Testing a web page without a browser.** Streamlit's `AppTest` runs the
+  script in memory. The tests type into the chat box, click the button, and
+  read what was drawn, with the backend replaced by fakes.
+
+**Commands (two terminals):**
+
+```powershell
+uvicorn agrosage.api:app
+```
+
+```powershell
+streamlit run src\agrosage\ui.py
+```
+
+### Possible next steps
+
+The planned phases are complete. Ideas for extending the project:
+
+- Upload PDFs from the web page instead of copying them into `data\pdfs\`.
+- Keep conversations after a restart (a database instead of memory).
+- Show answers word by word as they are generated (streaming).
+- Add OCR so scanned PDFs can be indexed.
+- Add login and rate limiting before exposing the API beyond your own machine.
 
 ---
 
@@ -491,10 +554,17 @@ python -m agrosage.ingest
 python -m agrosage.cli
 ```
 
-**Start the web API** (then open <http://127.0.0.1:8000/docs>):
+**Start the web app.** Terminal 1, the backend
+(API docs at <http://127.0.0.1:8000/docs>):
 
 ```powershell
 uvicorn agrosage.api:app
+```
+
+Terminal 2, the chat page (opens <http://localhost:8501>):
+
+```powershell
+streamlit run src\agrosage\ui.py
 ```
 
 **Look up the weather:**
@@ -513,7 +583,7 @@ python -m agrosage.weather Pune
 - **Small modules:** each file does one job and can be read on its own.
 - **Errors are explained:** each area has its own exception
   (`ConfigError`, `AssistantError`, `PdfError`, `VectorStoreError`, `RagError`,
-  `WeatherError`)
+  `WeatherError`, `BackendError`)
   with a message that says what to do.
 - **Tests never call real services:** Gemini and the embedding model are
   replaced by small fakes, so tests are fast, free, and repeatable.
@@ -543,6 +613,8 @@ python -m agrosage.weather Pune
 | **API / endpoint** | A program's interface for other programs; an endpoint is one address in it, such as `POST /chat`. |
 | **HTTP status code** | A number in every web reply saying how it went: 200 OK, 422 invalid request, 502 upstream service failed. |
 | **JSON** | The text format used to send structured data over HTTP. |
+| **Session state** | Streamlit's storage for values that must survive the script rerunning (`st.session_state`). |
+| **Rerun** | Streamlit executing the page script again from the top after each interaction. |
 | **Backend / frontend** | The backend does the work on the server; the frontend is what the user sees. |
 | **Tool / function calling** | The model asks the program to run a named function with arguments, then uses the result in its answer. |
 | **Session** | The stored history of one conversation, which lets the agent understand follow-up questions. |
@@ -569,4 +641,7 @@ python -m agrosage.weather Pune
 | `uvicorn` is not recognized | The virtual environment is not activated. Activate it, or run `.venv\Scripts\uvicorn.exe agrosage.api:app`. |
 | Server fails to start with `GOOGLE_API_KEY is not set` | Same fix as above: add the key to `.env`. Run the server from the project folder so `.env` is found. |
 | `address already in use` / port 8000 busy | Another program (or an earlier server) is using the port. Stop it, or choose another: `uvicorn agrosage.api:app --port 8001`. |
+| Page says `The backend is not reachable` | The API server is not running. Start `uvicorn agrosage.api:app` in another terminal, then reload the page. |
+| Page was open before documents were ingested | The backend loads the knowledge base only at startup. Stop and restart `uvicorn` after running the ingest command. |
+| Streamlit asks for an email on first run | Press Enter to skip; it is optional. |
 | First ingest is slow | The embedding model is being downloaded (about 90 MB). Later runs use the cached copy. |

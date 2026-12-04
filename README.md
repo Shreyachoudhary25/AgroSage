@@ -33,7 +33,7 @@ The project is built phase by phase; dependencies are added only when a phase ne
 - [x] **Phase 4** – Weather API integration (Open-Meteo)
 - [x] **Phase 5** – Agent with Google ADK (knowledge retrieval and weather tools)
 - [x] **Phase 6** – FastAPI backend
-- [ ] **Phase 7** – Streamlit chat interface
+- [x] **Phase 7** – Streamlit chat interface
 
 ## Project structure
 
@@ -46,6 +46,8 @@ AgroSage/
 │   ├── agent.py       # AgroAgent: the Google ADK agent that chooses tools
 │   ├── cli.py         # Terminal chat with the agent
 │   ├── api.py         # FastAPI backend: /health and /chat endpoints
+│   ├── api_client.py  # Small HTTP client the web page uses to call the backend
+│   ├── ui.py          # Streamlit chat page
 │   ├── ingest.py      # Builds the knowledge base from PDFs
 │   ├── weather.py     # Weather lookup by place name (Open-Meteo, no key needed)
 │   └── rag/           # RAG steps: pdf_loader, chunker, embedder, vector_store, pipeline
@@ -118,7 +120,32 @@ again whenever you add, remove, or change PDFs.
 After that, the agent in `python -m agrosage.cli` searches your documents when
 a question calls for it and lists the sources (file name and page) it cited.
 
-## Running the web API
+## Running the web app
+
+The app has two parts, each started in its own terminal (activate the
+environment in both).
+
+**Terminal 1: the backend**
+
+```powershell
+uvicorn agrosage.api:app
+```
+
+**Terminal 2: the chat page**
+
+```powershell
+streamlit run src\agrosage\ui.py
+```
+
+Streamlit opens <http://localhost:8501> in your browser. Ask a question; under
+each answer the page shows whether the agent searched your documents or
+checked the weather, and lists any sources it cited. "New conversation" in the
+sidebar starts over. Press `Ctrl+C` in each terminal to stop.
+
+If the backend runs somewhere other than `http://127.0.0.1:8000`, set the
+`AGROSAGE_API_URL` environment variable before starting the page.
+
+## Using the web API directly
 
 Start the backend server:
 

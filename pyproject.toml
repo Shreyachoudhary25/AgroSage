@@ -26,6 +26,7 @@ dependencies = [
     "google-adk>=1.0",             # Phase 5: Google's Agent Development Kit
     "fastapi>=0.110",              # Phase 6: web framework for the backend API
     "uvicorn>=0.29",               # Phase 6: the server program that runs FastAPI
+    "streamlit>=1.35",             # Phase 7: builds the chat web page in Python
 ]
 
 [project.optional-dependencies]
