@@ -6,7 +6,7 @@ from agrosage import tools
 from agrosage.rag.chunker import Chunk
 from agrosage.rag.pipeline import Retriever
 from agrosage.rag.vector_store import VectorStore
-from agrosage.tools import KnowledgeTool, get_weather_forecast
+from agrosage.tools import KnowledgeTool, get_weather_forecast, load_knowledge_tool
 from agrosage.weather import WeatherError
 
 CHUNKS = [
@@ -69,6 +69,27 @@ def test_search_without_knowledge_base_reports_no_results():
 
     assert result["status"] == "no_results"
     assert "No documents" in result["message"]
+
+
+# --- load_knowledge_tool ---------------------------------------------------
+
+
+def test_load_knowledge_tool_without_index_gives_an_empty_tool(tmp_path):
+    tool = load_knowledge_tool(index_dir=tmp_path)
+
+    assert tool.chunk_count == 0
+    assert tool.search_farming_documents("rice")["status"] == "no_results"
+
+
+def test_load_knowledge_tool_with_damaged_index_gives_an_empty_tool(tmp_path):
+    (tmp_path / "index.faiss").write_text("not a real index")
+    (tmp_path / "chunks.json").write_text("[]")
+
+    assert load_knowledge_tool(index_dir=tmp_path).chunk_count == 0
+
+
+def test_chunk_count_reports_knowledge_base_size(fake_embedder):
+    assert make_knowledge_tool(fake_embedder).chunk_count == 2
 
 
 # --- get_weather_forecast --------------------------------------------------

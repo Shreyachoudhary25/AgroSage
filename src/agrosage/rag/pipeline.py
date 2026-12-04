@@ -133,6 +133,10 @@ class Retriever:
         self._top_k = top_k
         self._min_score = min_score
 
+    def __len__(self) -> int:
+        """Number of chunks in the knowledge base."""
+        return len(self._store)
+
     def search(self, question: str) -> list[SearchResult]:
         """Return up to top_k chunks scoring at least min_score, best first."""
         query_vector = self._embedder.embed([question])[0]

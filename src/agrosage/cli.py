@@ -8,31 +8,8 @@ to search your documents, check the weather, or answer directly.
 
 from agrosage.agent import AgentAnswer, AgroAgent
 from agrosage.assistant import AssistantError
-from agrosage.config import INDEX_DIR, ConfigError, get_settings
-from agrosage.rag.pipeline import Retriever
-from agrosage.rag.vector_store import INDEX_FILE, VectorStore, VectorStoreError
-from agrosage.tools import KnowledgeTool
-
-
-def load_knowledge_tool() -> KnowledgeTool:
-    """Build the document-search tool, with the knowledge base if one exists."""
-    if not (INDEX_DIR / INDEX_FILE).is_file():
-        print("No knowledge base found - document search is switched off.")
-        print("(Add PDFs to data\\pdfs and run: python -m agrosage.ingest)")
-        return KnowledgeTool(retriever=None)
-
-    try:
-        store = VectorStore.load(INDEX_DIR)
-    except VectorStoreError as exc:
-        print(f"Knowledge base could not be loaded ({exc}). Continuing without it.")
-        return KnowledgeTool(retriever=None)
-
-    # Imported here because loading the embedding model takes a few seconds,
-    # and it is only needed when a knowledge base exists.
-    from agrosage.rag.embedder import Embedder
-
-    print(f"Loading knowledge base ({len(store)} chunks) ...")
-    return KnowledgeTool(Retriever(store, Embedder()))
+from agrosage.config import ConfigError, get_settings
+from agrosage.tools import load_knowledge_tool
 
 
 def format_answer(answer: AgentAnswer) -> str:
@@ -54,7 +31,15 @@ def main() -> int:
         print(f"Configuration error: {exc}")
         return 1
 
-    agent = AgroAgent(settings, load_knowledge_tool())
+    print("Starting AgroSage ...")
+    knowledge_tool = load_knowledge_tool()
+    if knowledge_tool.chunk_count:
+        print(f"Knowledge base loaded ({knowledge_tool.chunk_count} chunks).")
+    else:
+        print("No knowledge base found - document search is switched off.")
+        print("(Add PDFs to data\\pdfs and run: python -m agrosage.ingest)")
+
+    agent = AgroAgent(settings, knowledge_tool)
 
     print("AgroSage - ask me about farming or the weather. Type 'exit' to quit.")
     while True:

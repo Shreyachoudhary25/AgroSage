@@ -4,7 +4,7 @@ A step-by-step record of how AgroSage is built: what each technology is, why it
 was chosen, what every file does, and the exact commands used. It is updated at
 the end of every phase.
 
-**Status:** Phases 1 to 5 complete. Phases 6 and 7 planned.
+**Status:** Phases 1 to 6 complete. Phase 7 planned.
 
 ## Contents
 
@@ -56,15 +56,20 @@ It combines three ideas:
  (FAISS + PDFs)        (weather API)
 ```
 
-### What exists today (after Phase 5)
+### What exists today (after Phase 6)
+
+There are now two ways in: the terminal chat, and the web API. Both use the
+same agent.
 
 ```
- You (terminal)
-      |
-      v
- cli.py (chat loop)
-      |
-      v
+ You (terminal)          Any HTTP client (browser /docs page, Streamlit later)
+      |                        |
+      v                        v
+ cli.py (chat loop)      api.py (FastAPI: POST /chat, GET /health)
+      |                        |
+      +-----------+------------+
+                  |
+                  v
  AgroAgent (agent.py) -- ADK Runner <--> Gemini API
       |                      |
       |   Gemini asks for a tool; ADK calls it and returns the result
@@ -125,7 +130,9 @@ saying so. You can always tell a document-backed answer from a general one.
 | **Open-Meteo API** | A free weather web service. | Supplies current weather and forecasts. Needs no account or API key. | 4 |
 | **httpx** | HTTP client library. | Sends the requests to Open-Meteo; has a built-in way to fake replies in tests. | 4 |
 | **Google ADK** (`google-adk`) | Google's Agent Development Kit. | Runs the agent loop: lets Gemini choose tools, calls them, and keeps the conversation memory. | 5 |
-| **FastAPI** | Web framework for building APIs. | Exposes the assistant over HTTP. | 6 (planned) |
+| **FastAPI** | Web framework for building APIs. | Exposes the agent over HTTP, validates requests, and generates interactive docs. | 6 |
+| **Uvicorn** | A web server for Python apps. | The program that actually listens on a port and runs the FastAPI app. | 6 |
+| **Pydantic** | Data validation library (installed with FastAPI). | Describes the shape of request and response JSON. | 6 |
 | **Streamlit** | Library for building web UIs in Python. | The chat page in the browser. | 7 (planned) |
 
 The embedding model is `sentence-transformers/all-MiniLM-L6-v2`: small (about
@@ -144,6 +151,7 @@ AgroSage/
 │   ├── tools.py               The agent's tools: document search and weather
 │   ├── agent.py               AgroAgent: the ADK agent that chooses tools
 │   ├── cli.py                 Terminal chat with the agent
+│   ├── api.py                 FastAPI backend: /health and /chat
 │   ├── ingest.py              Command that builds the knowledge base from PDFs
 │   ├── weather.py             Weather lookup by place name (Open-Meteo)
 │   └── rag/                   The RAG pipeline, one small file per step
@@ -388,11 +396,70 @@ available tools and Gemini picks, per question, none, one, or several.
 `AgroAssistant` and `RagAssistant` (Phases 2 and 3) are no longer used by the
 chat, but remain as the simplest working examples of plain chat and manual RAG.
 
-### Phases 6 and 7 (planned)
+### Phase 6: FastAPI backend
+
+**Goal:** make the agent available as a web service, so a separate program
+(the Streamlit page in Phase 7) can use it.
+
+**Dependencies added:** `fastapi`, `uvicorn`.
+
+**Why a backend at all?** It separates the "brain" (agent, documents, API
+key) from the "face" (the chat page). The key stays on the server, and any
+front end, such as a web page or a mobile app, can talk to the same API.
+
+| Endpoint | Request | Response |
+|---|---|---|
+| `GET /health` | none | `{"status": "ok", "knowledge_base_chunks": 0}` |
+| `POST /chat` | `{"message": "...", "session_id": "..."}` (session id optional) | `{"answer": "...", "tools_used": [...], "sources": [{"source": "...", "page": 1}], "session_id": "..."}` |
+
+| In `api.py` | What it does |
+|---|---|
+| `ChatRequest`, `ChatResponse`, `SourceOut`, `HealthResponse` | Pydantic models: the exact shape of the JSON going in and out. |
+| `create_app(agent=None)` | Builds the FastAPI app. Tests pass a fake agent; the real server builds the real one. |
+| `lifespan` | Runs once at startup: reads settings, loads the knowledge base, creates the agent. |
+| `health()`, `chat()` | The two endpoint functions. |
+| `app = create_app()` | The variable Uvicorn loads (`uvicorn agrosage.api:app`). |
+
+Also in this phase, `load_knowledge_tool()` moved from `cli.py` into
+`tools.py`, so the terminal chat and the API load the knowledge base with the
+same code.
+
+**Key ideas:**
+
+- **Validation for free.** Because `ChatRequest` says `message` is 1 to 2000
+  characters, FastAPI rejects anything else with HTTP 422 before our code
+  runs. A message of only spaces is rejected the same way by a manual check.
+- **HTTP status codes used:** `200` success; `422` the request is invalid;
+  `502` our server is fine but Gemini failed (the reason is in `detail`).
+- **Sessions over HTTP.** HTTP requests are independent, so the server cannot
+  know two requests belong together. The first reply returns a random
+  `session_id`; the client sends it back to continue the conversation.
+- **Build the agent once.** Loading the embedding model takes seconds, so it
+  happens in `lifespan` at startup, not on every request. If the API key is
+  missing, the server refuses to start and prints why.
+- **One question at a time.** The agent notes which excerpts it retrieved for
+  the current question, so a lock makes concurrent requests take turns. This
+  is simple and correct for a small app; a busy service would create one
+  agent per request instead.
+- **Interactive docs.** FastAPI generates <http://127.0.0.1:8000/docs> from
+  the models and docstrings. You can send test requests from that page.
+- **Testing without a server.** `TestClient` calls the app in memory, with a
+  fake agent, so the API tests are instant and offline.
+
+**Command:**
+
+```powershell
+uvicorn agrosage.api:app
+```
+
+`agrosage.api:app` means "in the module `agrosage.api`, use the variable
+`app`". Add `--reload` while developing to restart automatically on code
+changes.
+
+### Phase 7 (planned)
 
 | Phase | Goal |
 |---|---|
-| 6 | FastAPI backend exposing a chat endpoint. |
 | 7 | Streamlit chat page that talks to the FastAPI backend. |
 
 ---
@@ -422,6 +489,12 @@ python -m agrosage.ingest
 
 ```powershell
 python -m agrosage.cli
+```
+
+**Start the web API** (then open <http://127.0.0.1:8000/docs>):
+
+```powershell
+uvicorn agrosage.api:app
 ```
 
 **Look up the weather:**
@@ -467,6 +540,10 @@ python -m agrosage.weather Pune
 | **Prompt** | The full text sent to the LLM. |
 | **System instruction** | A standing instruction that sets the LLM's role. |
 | **Agent** | An LLM that can decide to call tools (functions) to complete a task. |
+| **API / endpoint** | A program's interface for other programs; an endpoint is one address in it, such as `POST /chat`. |
+| **HTTP status code** | A number in every web reply saying how it went: 200 OK, 422 invalid request, 502 upstream service failed. |
+| **JSON** | The text format used to send structured data over HTTP. |
+| **Backend / frontend** | The backend does the work on the server; the frontend is what the user sees. |
 | **Tool / function calling** | The model asks the program to run a named function with arguments, then uses the result in its answer. |
 | **Session** | The stored history of one conversation, which lets the agent understand follow-up questions. |
 | **Fixture** | A reusable helper that pytest passes into tests. |
@@ -489,4 +566,7 @@ python -m agrosage.weather Pune
 | `... has no extractable text` | The PDF is scanned images. It needs OCR, which this project does not do. |
 | Chat says `No knowledge base found` | Run `python -m agrosage.ingest` first. |
 | `No place called '...' was found` | The geocoding service does not know that name. Check the spelling or try the nearest larger town. |
+| `uvicorn` is not recognized | The virtual environment is not activated. Activate it, or run `.venv\Scripts\uvicorn.exe agrosage.api:app`. |
+| Server fails to start with `GOOGLE_API_KEY is not set` | Same fix as above: add the key to `.env`. Run the server from the project folder so `.env` is found. |
+| `address already in use` / port 8000 busy | Another program (or an earlier server) is using the port. Stop it, or choose another: `uvicorn agrosage.api:app --port 8001`. |
 | First ingest is slow | The embedding model is being downloaded (about 90 MB). Later runs use the cached copy. |

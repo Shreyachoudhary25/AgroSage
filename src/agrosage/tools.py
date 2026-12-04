@@ -12,9 +12,20 @@ Tools return dictionaries with a "status" key so the model can tell success
 from failure and explain a failure to the user instead of crashing.
 """
 
+import logging
+from pathlib import Path
+
+from agrosage.config import INDEX_DIR
 from agrosage.rag.pipeline import Retriever
-from agrosage.rag.vector_store import SearchResult
+from agrosage.rag.vector_store import (
+    INDEX_FILE,
+    SearchResult,
+    VectorStore,
+    VectorStoreError,
+)
 from agrosage.weather import WeatherError, format_report, get_weather
+
+logger = logging.getLogger(__name__)
 
 
 class KnowledgeTool:
@@ -29,6 +40,11 @@ class KnowledgeTool:
         """retriever is None when no knowledge base has been built yet."""
         self._retriever = retriever
         self.retrieved: list[SearchResult] = []  # everything found this question
+
+    @property
+    def chunk_count(self) -> int:
+        """How many chunks can be searched (0 when there is no knowledge base)."""
+        return len(self._retriever) if self._retriever is not None else 0
 
     def reset(self) -> None:
         """Forget earlier results. Called at the start of every question."""
@@ -77,6 +93,29 @@ class KnowledgeTool:
                 for number, result in enumerate(results, start=first_number)
             ],
         }
+
+
+def load_knowledge_tool(index_dir: Path = INDEX_DIR) -> KnowledgeTool:
+    """Build the document-search tool from the saved index, if there is one.
+
+    Used by both the terminal chat and the web API. When no index exists (or
+    it is damaged), the returned tool simply reports "no results", so the
+    agent still works without documents. Check `.chunk_count` to see which.
+    """
+    if not (Path(index_dir) / INDEX_FILE).is_file():
+        return KnowledgeTool(retriever=None)
+
+    try:
+        store = VectorStore.load(index_dir)
+    except VectorStoreError as exc:
+        logger.warning("Knowledge base could not be loaded: %s", exc)
+        return KnowledgeTool(retriever=None)
+
+    # Imported here because loading the embedding model takes a few seconds,
+    # and it is only needed when a knowledge base exists.
+    from agrosage.rag.embedder import Embedder
+
+    return KnowledgeTool(Retriever(store, Embedder()))
 
 
 def get_weather_forecast(place: str, days: int = 3) -> dict:

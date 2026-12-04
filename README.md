@@ -32,7 +32,7 @@ The project is built phase by phase; dependencies are added only when a phase ne
 - [x] **Phase 3** – RAG pipeline (PDF ingestion, chunking, embeddings, FAISS, sourced answers)
 - [x] **Phase 4** – Weather API integration (Open-Meteo)
 - [x] **Phase 5** – Agent with Google ADK (knowledge retrieval and weather tools)
-- [ ] **Phase 6** – FastAPI backend
+- [x] **Phase 6** – FastAPI backend
 - [ ] **Phase 7** – Streamlit chat interface
 
 ## Project structure
@@ -45,6 +45,7 @@ AgroSage/
 │   ├── tools.py       # The agent's tools: document search and weather
 │   ├── agent.py       # AgroAgent: the Google ADK agent that chooses tools
 │   ├── cli.py         # Terminal chat with the agent
+│   ├── api.py         # FastAPI backend: /health and /chat endpoints
 │   ├── ingest.py      # Builds the knowledge base from PDFs
 │   ├── weather.py     # Weather lookup by place name (Open-Meteo, no key needed)
 │   └── rag/           # RAG steps: pdf_loader, chunker, embedder, vector_store, pipeline
@@ -116,6 +117,32 @@ again whenever you add, remove, or change PDFs.
 
 After that, the agent in `python -m agrosage.cli` searches your documents when
 a question calls for it and lists the sources (file name and page) it cited.
+
+## Running the web API
+
+Start the backend server:
+
+```powershell
+uvicorn agrosage.api:app
+```
+
+Then open <http://127.0.0.1:8000/docs> in a browser. That page lists the
+endpoints and lets you try them without writing any code. Press `Ctrl+C` in
+the terminal to stop the server.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Confirms the server is running and reports the knowledge base size. |
+| `POST /chat` | Sends a message to the agent. Body: `{"message": "...", "session_id": "..."}`. |
+
+`session_id` is optional. The reply includes one; send it back with the next
+message to continue the same conversation.
+
+Example from PowerShell:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/chat -ContentType "application/json" -Body '{"message": "What is the weather in Pune today?"}'
+```
 
 ## Weather lookup
 
