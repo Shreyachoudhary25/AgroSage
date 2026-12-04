@@ -12,7 +12,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 # Used when GEMINI_MODEL is not set. Override it in .env to try another model.
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+# Flash-Lite is fast and inexpensive, and handles tool calling well. A larger
+# model such as "gemini-3.8-flash" gives fuller answers but can be slow or
+# unavailable ("503 high demand") at busy times.
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 # Where the knowledge base lives. Both folders are git-ignored (see .gitignore).
 # The paths are relative, so run commands from the project folder.

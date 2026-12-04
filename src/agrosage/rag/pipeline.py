@@ -114,8 +114,50 @@ def cited_numbers(answer: str) -> set[int]:
     return numbers
 
 
+class Retriever:
+    """Finds the chunks most relevant to a question.
+
+    This is the "R" of RAG on its own. Both RagAssistant (below) and the
+    agent's document-search tool (agrosage.tools) use it.
+    """
+
+    def __init__(
+        self,
+        store: VectorStore,
+        embedder,
+        top_k: int = DEFAULT_TOP_K,
+        min_score: float = DEFAULT_MIN_SCORE,
+    ):
+        self._store = store
+        self._embedder = embedder
+        self._top_k = top_k
+        self._min_score = min_score
+
+    def search(self, question: str) -> list[SearchResult]:
+        """Return up to top_k chunks scoring at least min_score, best first."""
+        query_vector = self._embedder.embed([question])[0]
+        results = self._store.search(query_vector, k=self._top_k)
+        return [result for result in results if result.score >= self._min_score]
+
+
+def unique_sources(results: list[SearchResult]) -> list[Source]:
+    """List each (file, page) once, in the order it was retrieved."""
+    sources = []
+    for result in results:
+        source = Source(source=result.chunk.source, page=result.chunk.page)
+        if source not in sources:
+            sources.append(source)
+    return sources
+
+
 class RagAssistant:
-    """Answers questions using the knowledge base first, Gemini second."""
+    """Answers questions using the knowledge base first, Gemini second.
+
+    This is the "manual" RAG flow from Phase 3: our code always searches, then
+    asks Gemini. In Phase 5 the agent (agrosage.agent) decides for itself when
+    to search, so the chat uses the agent instead; this class remains as the
+    simplest complete example of RAG.
+    """
 
     def __init__(
         self,
@@ -126,16 +168,11 @@ class RagAssistant:
         min_score: float = DEFAULT_MIN_SCORE,
     ):
         self._assistant = assistant
-        self._store = store
-        self._embedder = embedder
-        self._top_k = top_k
-        self._min_score = min_score
+        self._retriever = Retriever(store, embedder, top_k, min_score)
 
     def retrieve(self, question: str) -> list[SearchResult]:
         """Find the chunks most relevant to the question."""
-        query_vector = self._embedder.embed([question])[0]
-        results = self._store.search(query_vector, k=self._top_k)
-        return [result for result in results if result.score >= self._min_score]
+        return self._retriever.search(question)
 
     def ask(self, question: str) -> RagAnswer:
         """Answer a question, citing documents when relevant ones exist.
@@ -161,11 +198,4 @@ class RagAssistant:
         # If it cited none, fall back to listing everything it was given.
         cited = cited_numbers(text)
         used = [r for n, r in enumerate(results, start=1) if n in cited] or results
-
-        # List each (file, page) once, in the order it was retrieved.
-        sources = []
-        for result in used:
-            source = Source(source=result.chunk.source, page=result.chunk.page)
-            if source not in sources:
-                sources.append(source)
-        return RagAnswer(text=text, sources=sources)
+        return RagAnswer(text=text, sources=unique_sources(used))

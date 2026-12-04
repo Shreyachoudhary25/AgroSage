@@ -4,7 +4,7 @@ A step-by-step record of how AgroSage is built: what each technology is, why it
 was chosen, what every file does, and the exact commands used. It is updated at
 the end of every phase.
 
-**Status:** Phases 1 to 4 complete. Phases 5 to 7 planned.
+**Status:** Phases 1 to 5 complete. Phases 6 and 7 planned.
 
 ## Contents
 
@@ -31,7 +31,7 @@ It combines three ideas:
 |---|---|---|
 | **LLM chat** | A large language model (Gemini) writes the answers. | Done (Phase 2) |
 | **RAG** | Before answering, look up relevant passages in your own PDFs and give them to the model, so answers are grounded in real documents and can cite them. | Done (Phase 3) |
-| **Agentic AI** | The model decides by itself which tool to use (search the documents, check the weather) to answer a question. | Planned (Phase 5) |
+| **Agentic AI** | The model decides by itself which tool to use (search the documents, check the weather) to answer a question. | Done (Phase 5) |
 
 ---
 
@@ -56,43 +56,54 @@ It combines three ideas:
  (FAISS + PDFs)        (weather API)
 ```
 
-### What exists today (after Phase 4)
-
-The chat and the weather lookup are still separate commands. Phase 5 joins
-them: the agent will call the weather lookup itself when a question needs it.
-
-```
- You (terminal) --> weather.py --> Open-Meteo API   (python -m agrosage.weather Pune)
-```
+### What exists today (after Phase 5)
 
 ```
  You (terminal)
       |
       v
- cli.py  ---------------->  RagAssistant  ------------->  AgroAssistant  --> Gemini API
- (chat loop)                (finds relevant chunks,       (one chat session)
-                             builds the prompt)
-                                  |
-                                  v
-                    Embedder + VectorStore (FAISS index on disk)
-                                  ^
-                                  |  built once by
-                              ingest.py  <--  PDFs in data/pdfs/
+ cli.py (chat loop)
+      |
+      v
+ AgroAgent (agent.py) -- ADK Runner <--> Gemini API
+      |                      |
+      |   Gemini asks for a tool; ADK calls it and returns the result
+      |                      |
+      +----------------------+----------------------+
+                             |                      |
+                             v                      v
+        search_farming_documents            get_weather_forecast
+        (tools.py -> Retriever)             (tools.py -> weather.py)
+                             |                      |
+                             v                      v
+        Embedder + FAISS index on disk        Open-Meteo API
+                             ^
+                             |  built once by
+                         ingest.py  <--  PDFs in data/pdfs/
 ```
 
-### How one RAG question flows
+### How one question flows through the agent
 
-1. You type: *"How much water does rice need?"*
-2. The **embedder** turns the question into a vector (384 numbers).
-3. **FAISS** finds the 4 stored chunks whose vectors are closest to it.
-4. Chunks with a similarity score below 0.3 are dropped as irrelevant.
-5. The remaining chunks are pasted into a prompt, numbered `[1]`, `[2]`, ...,
-   together with the question.
-6. **Gemini** answers using those excerpts and cites them.
-7. The chat prints the answer and a **Sources** list (file name and page).
+Take *"Should I irrigate my tomatoes in Nashik this week?"*
 
-If no chunk is relevant, the question goes to Gemini unchanged and there is no
-source list, so you can always tell a document-backed answer from a general one.
+1. `cli.py` passes the question to `AgroAgent.ask()`.
+2. ADK sends Gemini the question, the instructions, and a description of both
+   tools (their names, parameters, and docstrings).
+3. Gemini replies not with an answer but with a **tool call**:
+   `search_farming_documents(query="tomato irrigation")`.
+4. ADK runs that Python function. Inside it, the question is embedded, FAISS
+   finds the closest chunks, weak matches (score below 0.3) are dropped, and
+   the rest are returned as numbered excerpts.
+5. ADK sends the excerpts back to Gemini. Gemini asks for a second tool:
+   `get_weather_forecast(place="Nashik")`. ADK runs it and returns the report.
+6. Gemini now has everything and writes the final answer, citing documents
+   like `[1]`.
+7. `AgroAgent` collects the tool names and the cited sources and returns an
+   `AgentAnswer`; the chat prints the answer, `[Tools used: ...]`, and Sources.
+
+For a question such as *"What is loam soil?"* with no matching document, the
+search tool returns `no_results` and Gemini answers from general knowledge,
+saying so. You can always tell a document-backed answer from a general one.
 
 ---
 
@@ -113,7 +124,7 @@ source list, so you can always tell a document-backed answer from a general one.
 | **NumPy** | Numerical array library. | The array format both the embedder and FAISS use. | 3 |
 | **Open-Meteo API** | A free weather web service. | Supplies current weather and forecasts. Needs no account or API key. | 4 |
 | **httpx** | HTTP client library. | Sends the requests to Open-Meteo; has a built-in way to fake replies in tests. | 4 |
-| **Google ADK** | Google's Agent Development Kit. | Lets Gemini choose and call tools by itself. | 5 (planned) |
+| **Google ADK** (`google-adk`) | Google's Agent Development Kit. | Runs the agent loop: lets Gemini choose tools, calls them, and keeps the conversation memory. | 5 |
 | **FastAPI** | Web framework for building APIs. | Exposes the assistant over HTTP. | 6 (planned) |
 | **Streamlit** | Library for building web UIs in Python. | The chat page in the browser. | 7 (planned) |
 
@@ -129,8 +140,10 @@ AgroSage/
 ├── src/agrosage/              Application code (an installable Python package)
 │   ├── __init__.py            Marks the folder as a package; holds the version
 │   ├── config.py              Settings: API key, model name, data folder paths
-│   ├── assistant.py           AgroAssistant: the Gemini chat session
-│   ├── cli.py                 Terminal chat (uses RAG when an index exists)
+│   ├── assistant.py           AgroAssistant: plain Gemini chat session (no tools)
+│   ├── tools.py               The agent's tools: document search and weather
+│   ├── agent.py               AgroAgent: the ADK agent that chooses tools
+│   ├── cli.py                 Terminal chat with the agent
 │   ├── ingest.py              Command that builds the knowledge base from PDFs
 │   ├── weather.py             Weather lookup by place name (Open-Meteo)
 │   └── rag/                   The RAG pipeline, one small file per step
@@ -223,8 +236,8 @@ take effect without reinstalling. `[dev]` adds the development-only tools
   `.env` is git-ignored; `.env.example` documents what is needed.
 - **Temporary failures and timeouts:** Gemini sometimes answers
   `503 high demand`. By default the SDK neither retries nor sets a time limit,
-  so `AgroAssistant` configures both when it creates the client: up to 4
-  attempts with growing pauses (`HttpRetryOptions`), and a 60-second timeout
+  so `AgroAssistant` configures both when it creates the client: up to 3
+  attempts with growing pauses (`HttpRetryOptions`), and a 30-second timeout
   per request so an unanswered request cannot freeze the chat. Using the SDK's
   own retry feature avoids writing a retry loop by hand. Any failure that
   remains ends up as a readable `AssistantError`.
@@ -314,11 +327,71 @@ Everything is in one file, `weather.py`. A lookup takes two web requests:
   plays the server and returns saved copies of real replies.
 - **No secrets:** Open-Meteo needs no key, so nothing was added to `.env`.
 
-### Phases 5 to 7 (planned)
+### Phase 5: The agent (Google ADK)
+
+**Goal:** let Gemini decide when to search the documents and when to check
+the weather, instead of our code deciding.
+
+**Dependency added:** `google-adk`.
+
+**What changed in thinking.** In Phase 3 our code followed a fixed recipe:
+always search, then ask Gemini. An agent reverses control: we describe the
+available tools and Gemini picks, per question, none, one, or several.
+
+| File | What it contains |
+|---|---|
+| `tools.py` | `KnowledgeTool.search_farming_documents(query)` returns numbered excerpts from the PDFs. `get_weather_forecast(place, days)` returns the weather report text plus today's date. Both return a dict with a `status`, and report problems instead of raising errors. |
+| `agent.py` | `AGENT_INSTRUCTION` (the rules the agent follows), `build_agent()` (creates the ADK `Agent`: model + instruction + tools), `AgroAgent` (wraps ADK's event stream behind one `ask()` method), `AgentAnswer` (text, tools used, sources). |
+| `rag/pipeline.py` | New `Retriever` class: the search half of RAG on its own, shared by `RagAssistant` and the agent's tool. |
+| `cli.py` | Now chats with `AgroAgent` and prints which tools were used. |
+
+**The four ADK building blocks:**
+
+| ADK piece | Role |
+|---|---|
+| `Agent` | A model plus instructions plus a list of tools. |
+| `Runner` | Runs the loop: model, tool call, tool result, model, ... until a final answer. |
+| `Session` | The conversation memory. Messages with the same `session_id` share history. |
+| `Event` | One step of the loop: a tool call, a tool result, or the final reply. |
+
+**Key ideas:**
+
+- **A tool is just a Python function.** ADK reads its name, parameters, type
+  hints, and docstring and describes them to Gemini. The docstring is
+  therefore written *for the model*: it is how Gemini knows when to use the tool.
+- **Gemini never runs code.** It only replies "call this function with these
+  arguments". ADK does the calling and feeds the result back.
+- **Tools return errors as data.** `{"status": "error", "message": ...}` lets
+  the agent explain a problem to the user (for example an unknown place)
+  rather than crashing the conversation.
+- **Why `KnowledgeTool` is a class.** It must hold the retriever and remember
+  which excerpts it returned during the current question, so that
+  `AgroAgent` can list exactly the sources the answer cites.
+- **The model does not know today's date.** The weather tool includes
+  `"today"` in its result so the agent can tell "today" from "tomorrow".
+  This was found in live testing: without it, the agent mislabelled the days.
+- **Testing an agent without Gemini.** `AgroAgent` accepts an optional
+  `runner`. Tests pass a fake runner that replays prepared events, which
+  checks our logic (collecting tool names, picking sources) offline.
+
+**Changes made after live testing:**
+
+- The default model changed from `gemini-3.8-flash` to
+  `gemini-3.5-flash-lite`. The larger model was repeatedly overloaded
+  (`503 high demand`) and an agent makes several model calls per question, so
+  delays multiply. Flash-Lite answered every test question in 2 to 15 seconds
+  and chose the right tools. Set `GEMINI_MODEL` in `.env` to switch back.
+- The request timeout was lowered to 30 seconds and attempts to 3, so a
+  struggling model fails with a clear message in about a minute and a half
+  per request instead of stalling for many minutes.
+
+`AgroAssistant` and `RagAssistant` (Phases 2 and 3) are no longer used by the
+chat, but remain as the simplest working examples of plain chat and manual RAG.
+
+### Phases 6 and 7 (planned)
 
 | Phase | Goal |
 |---|---|
-| 5 | Google ADK agent with two tools: knowledge retrieval (Phase 3) and weather (Phase 4). |
 | 6 | FastAPI backend exposing a chat endpoint. |
 | 7 | Streamlit chat page that talks to the FastAPI backend. |
 
@@ -394,6 +467,8 @@ python -m agrosage.weather Pune
 | **Prompt** | The full text sent to the LLM. |
 | **System instruction** | A standing instruction that sets the LLM's role. |
 | **Agent** | An LLM that can decide to call tools (functions) to complete a task. |
+| **Tool / function calling** | The model asks the program to run a named function with arguments, then uses the result in its answer. |
+| **Session** | The stored history of one conversation, which lets the agent understand follow-up questions. |
 | **Fixture** | A reusable helper that pytest passes into tests. |
 | **Fake / mock** | A simple stand-in for a real service, used in tests. |
 
@@ -404,10 +479,11 @@ python -m agrosage.weather Pune
 | Problem | Likely cause and fix |
 |---|---|
 | `GOOGLE_API_KEY is not set` | `.env` is missing, the key line is blank, or the file was not saved. Open `.env` in the project folder, paste the key right after `GOOGLE_API_KEY=`, and save. |
+| `The agent could not answer: 503 ... high demand` | The chosen Gemini model is overloaded. Ask again shortly, or leave `GEMINI_MODEL` blank in `.env` to use the default fast model. |
 | `Gemini API request failed: 404 ...` | The model name is not available to your key. Set `GEMINI_MODEL` in `.env` to a model listed at <https://ai.google.dev/gemini-api/docs/models>. |
 | `Gemini API request failed: 429 ...` | Rate limit or quota reached. Wait and retry. |
 | `Gemini API request failed: 503 ... high demand` | Google's servers are busy and the SDK's automatic retries ran out. Wait a minute and ask again, or set `GEMINI_MODEL` to a different model. |
-| `Could not reach Gemini: ...` | No reply within 60 seconds, or no internet connection. Check the connection and ask again. |
+| `Could not reach Gemini: ...` | No reply within 30 seconds, or no internet connection. Check the connection and ask again. |
 | `Activate.ps1 cannot be loaded` | PowerShell's execution policy blocks scripts. Either run tools directly, e.g. `.venv\Scripts\python.exe -m pytest`, or allow local scripts for your user with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
 | `No PDF files found in data\pdfs` | Put at least one `.pdf` in that folder, and run the command from the project folder. |
 | `... has no extractable text` | The PDF is scanned images. It needs OCR, which this project does not do. |

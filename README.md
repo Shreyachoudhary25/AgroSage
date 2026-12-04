@@ -31,7 +31,7 @@ The project is built phase by phase; dependencies are added only when a phase ne
 - [x] **Phase 2** – Gemini conversational assistant (terminal chat)
 - [x] **Phase 3** – RAG pipeline (PDF ingestion, chunking, embeddings, FAISS, sourced answers)
 - [x] **Phase 4** – Weather API integration (Open-Meteo)
-- [ ] **Phase 5** – Agent with Google ADK (knowledge retrieval and weather tools)
+- [x] **Phase 5** – Agent with Google ADK (knowledge retrieval and weather tools)
 - [ ] **Phase 6** – FastAPI backend
 - [ ] **Phase 7** – Streamlit chat interface
 
@@ -41,8 +41,10 @@ The project is built phase by phase; dependencies are added only when a phase ne
 AgroSage/
 ├── src/agrosage/      # Application code (the installable Python package)
 │   ├── config.py      # Reads settings and secrets from .env / environment
-│   ├── assistant.py   # AgroAssistant: the Gemini chat assistant
-│   ├── cli.py         # Terminal chat (uses the knowledge base when one exists)
+│   ├── assistant.py   # AgroAssistant: plain Gemini chat (no tools)
+│   ├── tools.py       # The agent's tools: document search and weather
+│   ├── agent.py       # AgroAgent: the Google ADK agent that chooses tools
+│   ├── cli.py         # Terminal chat with the agent
 │   ├── ingest.py      # Builds the knowledge base from PDFs
 │   ├── weather.py     # Weather lookup by place name (Open-Meteo, no key needed)
 │   └── rag/           # RAG steps: pdf_loader, chunker, embedder, vector_store, pipeline
@@ -79,7 +81,7 @@ Never commit `.env`; it holds your API keys and is git-ignored.
 | Variable | Required | Purpose |
 |---|---|---|
 | `GOOGLE_API_KEY` | Yes | Gemini API key. Create one at <https://aistudio.google.com/apikey>. |
-| `GEMINI_MODEL` | No | Gemini model to use. Defaults to `gemini-3.8-flash`. |
+| `GEMINI_MODEL` | No | Gemini model to use. Defaults to `gemini-3.5-flash-lite`. |
 
 ## Chatting with the assistant
 
@@ -89,8 +91,17 @@ With the environment activated and `GOOGLE_API_KEY` set in `.env`:
 python -m agrosage.cli
 ```
 
-Ask farming questions; follow-up questions work because the chat remembers the
-conversation. Type `exit` to quit.
+The chat talks to an AI agent that decides, for each question, whether to
+search your documents, look up the weather, do both, or answer directly:
+
+```
+You: Should I irrigate my tomatoes in Nashik this week?
+AgroSage: ...
+[Tools used: search_farming_documents, get_weather_forecast]
+```
+
+Follow-up questions work because the agent remembers the conversation. Type
+`exit` to quit.
 
 ## Adding your own documents (RAG)
 
@@ -103,8 +114,8 @@ python -m agrosage.ingest
 The first run downloads the embedding model (about 90 MB). Run the command
 again whenever you add, remove, or change PDFs.
 
-After that, `python -m agrosage.cli` answers from your documents when they are
-relevant and lists the sources (file name and page) under each answer.
+After that, the agent in `python -m agrosage.cli` searches your documents when
+a question calls for it and lists the sources (file name and page) it cited.
 
 ## Weather lookup
 

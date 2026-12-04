@@ -21,11 +21,12 @@ SYSTEM_INSTRUCTION = (
 
 # Give up on a single request after this long. Without a timeout, a request
 # that gets no reply would leave the chat frozen forever.
-REQUEST_TIMEOUT_SECONDS = 60
+REQUEST_TIMEOUT_SECONDS = 30
 
 # How many times the SDK tries a request when Gemini is temporarily busy
 # (for example "503 high demand"). It pauses a little longer before each retry.
-MAX_ATTEMPTS = 4
+# Together with the timeout this caps one request at roughly 1.5 minutes.
+MAX_ATTEMPTS = 3
 
 
 class AssistantError(Exception):
