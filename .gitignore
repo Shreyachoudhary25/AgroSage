@@ -1,27 +1,20 @@
-# --- Secrets: never commit real API keys ---
 .env
 
-# --- Virtual environment ---
 .venv/
 
-# --- Python caches and build output ---
 __pycache__/
 *.py[cod]
 *.egg-info/
 build/
 dist/
 
-# --- Test and tool caches ---
 .pytest_cache/
 .coverage
 htmlcov/
 
-# --- Local data produced by the app (added in later phases) ---
-# Uploaded PDFs and the FAISS index are generated files, not source code.
 data/
 *.faiss
 
-# --- Editor / OS files ---
 .vscode/
 .idea/
 Thumbs.db

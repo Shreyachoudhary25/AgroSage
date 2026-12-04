@@ -13,9 +13,16 @@ description = "AI-powered agricultural assistant using RAG and Agentic AI"
 readme = "README.md"
 requires-python = ">=3.11"
 
-# Runtime dependencies. Empty on purpose: each phase adds only what it needs
-# (Gemini, FAISS, FastAPI, Streamlit, ... arrive later, one phase at a time).
-dependencies = []
+# Runtime dependencies. Each phase adds only what it needs
+# (FAISS, FastAPI, Streamlit, ... arrive later, one phase at a time).
+dependencies = [
+    "google-genai>=1.0",    # Phase 2: Google's official SDK for the Gemini API
+    "python-dotenv>=1.0",   # Phase 2: loads secrets from the local .env file
+    "pypdf>=4.0",                  # Phase 3: extracts text from PDF files
+    "sentence-transformers>=3.0",  # Phase 3: turns text into embedding vectors
+    "faiss-cpu>=1.8",              # Phase 3: fast similarity search over vectors
+    "numpy>=1.26",                 # Phase 3: array type used by embeddings and FAISS
+]
 
 [project.optional-dependencies]
 # Tools needed only while developing, installed with: pip install -e ".[dev]"

@@ -1,0 +1,365 @@
+# AgroSage Project Guide
+
+A step-by-step record of how AgroSage is built: what each technology is, why it
+was chosen, what every file does, and the exact commands used. It is updated at
+the end of every phase.
+
+**Status:** Phases 1 to 3 complete. Phases 4 to 7 planned.
+
+## Contents
+
+1. [What AgroSage is](#1-what-agrosage-is)
+2. [Architecture](#2-architecture)
+3. [Technologies and why each was chosen](#3-technologies-and-why-each-was-chosen)
+4. [Project structure](#4-project-structure)
+5. [Build log, phase by phase](#5-build-log-phase-by-phase)
+6. [How to run everything](#6-how-to-run-everything)
+7. [Design rules followed throughout](#7-design-rules-followed-throughout)
+8. [Glossary](#8-glossary)
+9. [Troubleshooting](#9-troubleshooting)
+
+---
+
+## 1. What AgroSage is
+
+AgroSage is an AI assistant for farming questions: crops, soil, irrigation,
+fertilizers, weather, and farming practices.
+
+It combines three ideas:
+
+| Idea | Plain meaning | Status |
+|---|---|---|
+| **LLM chat** | A large language model (Gemini) writes the answers. | Done (Phase 2) |
+| **RAG** | Before answering, look up relevant passages in your own PDFs and give them to the model, so answers are grounded in real documents and can cite them. | Done (Phase 3) |
+| **Agentic AI** | The model decides by itself which tool to use (search the documents, check the weather) to answer a question. | Planned (Phase 5) |
+
+---
+
+## 2. Architecture
+
+### The finished system (target)
+
+```
+ You (browser)
+      |
+      v
+ Streamlit chat page        <- Phase 7: the user interface
+      |  HTTP requests
+      v
+ FastAPI backend            <- Phase 6: the web API
+      |
+      v
+ ADK agent (Gemini)         <- Phase 5: decides which tool to call
+      |                 \
+      v                  v
+ Knowledge tool        Weather tool      <- Phase 3 (RAG) and Phase 4
+ (FAISS + PDFs)        (weather API)
+```
+
+### What exists today (after Phase 3)
+
+```
+ You (terminal)
+      |
+      v
+ cli.py  ---------------->  RagAssistant  ------------->  AgroAssistant  --> Gemini API
+ (chat loop)                (finds relevant chunks,       (one chat session)
+                             builds the prompt)
+                                  |
+                                  v
+                    Embedder + VectorStore (FAISS index on disk)
+                                  ^
+                                  |  built once by
+                              ingest.py  <--  PDFs in data/pdfs/
+```
+
+### How one RAG question flows
+
+1. You type: *"How much water does rice need?"*
+2. The **embedder** turns the question into a vector (384 numbers).
+3. **FAISS** finds the 4 stored chunks whose vectors are closest to it.
+4. Chunks with a similarity score below 0.3 are dropped as irrelevant.
+5. The remaining chunks are pasted into a prompt, numbered `[1]`, `[2]`, ...,
+   together with the question.
+6. **Gemini** answers using those excerpts and cites them.
+7. The chat prints the answer and a **Sources** list (file name and page).
+
+If no chunk is relevant, the question goes to Gemini unchanged and there is no
+source list, so you can always tell a document-backed answer from a general one.
+
+---
+
+## 3. Technologies and why each was chosen
+
+| Technology | What it is | Why it is used here | Phase |
+|---|---|---|---|
+| **Python 3.11** | The programming language. | Widely supported by every AI library in this project. | 1 |
+| **venv** | Python's built-in virtual environment tool. | Keeps this project's packages separate from the rest of the computer. | 1 |
+| **pip + pyproject.toml** | Installer, and the standard project config file. | One file lists every dependency; one command installs them. | 1 |
+| **Pytest** | Testing framework. | Simple `assert`-based tests; the standard choice. | 1 |
+| **Git + GitHub** | Version control and remote hosting. | History of every change; backup; sharing. | 1 |
+| **Google Gemini API** (`google-genai`) | Google's LLM, used through its official Python SDK. | Generates the answers. | 2 |
+| **python-dotenv** | Loads `KEY=value` lines from a `.env` file. | Keeps the API key out of the code. | 2 |
+| **PyPDF** (`pypdf`) | PDF reading library. | Extracts the text of each PDF page. Pure Python, no extra installs. | 3 |
+| **Sentence Transformers** | Library of embedding models. | Turns text into vectors that capture meaning. Runs locally and free. | 3 |
+| **FAISS** (`faiss-cpu`) | Vector similarity search library from Meta. | Finds the chunks closest in meaning to a question, locally, with no server. | 3 |
+| **NumPy** | Numerical array library. | The array format both the embedder and FAISS use. | 3 |
+| **Weather API** | A web service returning weather data. | Lets the assistant answer weather questions. | 4 (planned) |
+| **Google ADK** | Google's Agent Development Kit. | Lets Gemini choose and call tools by itself. | 5 (planned) |
+| **FastAPI** | Web framework for building APIs. | Exposes the assistant over HTTP. | 6 (planned) |
+| **Streamlit** | Library for building web UIs in Python. | The chat page in the browser. | 7 (planned) |
+
+The embedding model is `sentence-transformers/all-MiniLM-L6-v2`: small (about
+90 MB), fast on a normal CPU, and good enough for English document search.
+
+---
+
+## 4. Project structure
+
+```
+AgroSage/
+├── src/agrosage/              Application code (an installable Python package)
+│   ├── __init__.py            Marks the folder as a package; holds the version
+│   ├── config.py              Settings: API key, model name, data folder paths
+│   ├── assistant.py           AgroAssistant: the Gemini chat session
+│   ├── cli.py                 Terminal chat (uses RAG when an index exists)
+│   ├── ingest.py              Command that builds the knowledge base from PDFs
+│   └── rag/                   The RAG pipeline, one small file per step
+│       ├── pdf_loader.py      Step 1: PDF -> text per page
+│       ├── chunker.py         Step 2: page text -> overlapping chunks
+│       ├── embedder.py        Step 3: text -> vectors
+│       ├── vector_store.py    Step 4: FAISS index (add, search, save, load)
+│       └── pipeline.py        Step 5: build_index and RagAssistant
+├── tests/                     Pytest tests (one test file per module)
+│   └── conftest.py            Shared test helpers: tiny PDF maker, fake embedder
+├── docs/PROJECT_GUIDE.md      This document
+├── data/                      Git-ignored. Created on your machine only:
+│   ├── pdfs/                    your source PDFs
+│   └── index/                   the generated FAISS index
+├── pyproject.toml             Project metadata, dependencies, pytest settings
+├── .env.example               Template of the secrets the app needs (committed)
+├── .env                       Your real secrets (git-ignored, never committed)
+├── .gitignore                 What Git must not track
+└── README.md                  Short overview and quick start
+```
+
+**Why `src/agrosage/`?** Putting code under `src/` forces the tests to use the
+*installed* package, which catches packaging mistakes early. It is the layout
+recommended by the Python packaging guide.
+
+---
+
+## 5. Build log, phase by phase
+
+### Phase 0: Repository setup
+
+**Goal:** a clean Git repository in a safe location.
+
+1. Inspected the workspace: empty folder with a `.git`, on branch `main`, with
+   the GitHub remote `origin` configured.
+2. Checked the remote with `git ls-remote`: it already had one commit
+   (`README.md`), so the local repo was synchronized first
+   (`git fetch`, then `git merge --ff-only origin/main`).
+3. **Moved out of OneDrive.** The project was originally inside a
+   OneDrive-synced folder. OneDrive syncing thousands of small files (`.venv`,
+   `.git`) causes file locks and can corrupt a repository. The safe method was
+   a fresh `git clone` into `C:\dev\AgroSage`, verified with `git fsck`,
+   instead of moving the folder.
+
+### Phase 1: Project scaffold
+
+**Goal:** an installable, testable, empty Python project.
+
+| File | Purpose |
+|---|---|
+| `pyproject.toml` | Names the package, requires Python 3.11+, lists dependencies, configures pytest. |
+| `.gitignore` | Excludes `.env`, `.venv/`, caches, and `data/` from Git. |
+| `.env.example` | Shows which secrets are needed, without containing any. |
+| `src/agrosage/__init__.py` | Makes `agrosage` importable; defines `__version__`. |
+| `tests/test_smoke.py` | Proves the package installs and imports. |
+
+**Commands:**
+
+```powershell
+python -m venv .venv                 # create the virtual environment
+.venv\Scripts\Activate.ps1           # activate it
+python -m pip install -e ".[dev]"    # install the project + dev tools
+pytest                               # run the tests
+```
+
+`-e` means *editable*: Python uses the source files directly, so code changes
+take effect without reinstalling. `[dev]` adds the development-only tools
+(pytest) listed under `[project.optional-dependencies]`.
+
+### Phase 2: Gemini conversational assistant
+
+**Goal:** chat with Gemini from the terminal, with the API key kept secret.
+
+**Dependencies added:** `google-genai`, `python-dotenv`.
+
+| File | What it contains |
+|---|---|
+| `config.py` | `Settings` (API key + model name), `get_settings()` which loads `.env` and raises `ConfigError` with a helpful message if the key is missing. |
+| `assistant.py` | `SYSTEM_INSTRUCTION` (the assistant's role), `AgroAssistant` (opens one Gemini chat session), `ask()` (sends a message, returns text, converts API failures into `AssistantError`). |
+| `cli.py` | The terminal chat loop. |
+
+**Key ideas:**
+
+- **System instruction:** a fixed message telling Gemini how to behave (act as
+  a farming assistant, admit uncertainty). It applies to the whole chat.
+- **Chat session:** Gemini itself is stateless. The SDK's chat object re-sends
+  the conversation so far with each message, which is why follow-up questions
+  work.
+- **Secrets:** the key is read from the environment, never written in code.
+  `.env` is git-ignored; `.env.example` documents what is needed.
+- **Temporary failures and timeouts:** Gemini sometimes answers
+  `503 high demand`. By default the SDK neither retries nor sets a time limit,
+  so `AgroAssistant` configures both when it creates the client: up to 4
+  attempts with growing pauses (`HttpRetryOptions`), and a 60-second timeout
+  per request so an unanswered request cannot freeze the chat. Using the SDK's
+  own retry feature avoids writing a retry loop by hand. Any failure that
+  remains ends up as a readable `AssistantError`.
+- **Dependency injection for testing:** `AgroAssistant` accepts an optional
+  `client`. Tests pass a fake client, so they need no key, no internet, and
+  cost nothing.
+
+### Phase 3: RAG pipeline
+
+**Goal:** answer from your own PDFs and show the sources.
+
+**Dependencies added:** `pypdf`, `sentence-transformers`, `faiss-cpu`, `numpy`.
+
+The pipeline has two halves.
+
+**A. Ingestion (run once, and again when PDFs change):** `python -m agrosage.ingest`
+
+| Step | Module | Function | What happens |
+|---|---|---|---|
+| 1 | `rag/pdf_loader.py` | `load_pdf()` | Reads each page's text. Returns `PageText(source, page, text)`. Unreadable or scanned PDFs raise `PdfError`. |
+| 2 | `rag/chunker.py` | `split_text()`, `chunk_pages()` | Cuts each page into chunks of at most 1000 characters with 200 characters of overlap, breaking at spaces. Each `Chunk` remembers its file and page. |
+| 3 | `rag/embedder.py` | `Embedder.embed()` | Converts each chunk to a 384-number vector, normalized to length 1. |
+| 4 | `rag/vector_store.py` | `VectorStore.add()`, `.save()` | Stores vectors in a FAISS index and writes two files: `index.faiss` (vectors) and `chunks.json` (text + sources). |
+| glue | `rag/pipeline.py` | `build_index()` | Runs steps 1 to 4 for every PDF in `data/pdfs/`, skipping bad files, and returns an `IngestReport`. |
+
+**B. Answering (every question):** `RagAssistant.ask()` in `rag/pipeline.py`
+
+1. `retrieve()` embeds the question, asks FAISS for the top 4 chunks, and
+   drops any scoring under 0.3.
+2. `build_prompt()` writes the numbered excerpts and the question into one message.
+3. `AgroAssistant.ask()` sends it to Gemini.
+4. A `RagAnswer(text, sources)` comes back. `cited_numbers()` reads the
+   citations in the answer (`[1]`, `[2, 3]`) so that only the excerpts Gemini
+   actually used are listed, as unique `(file, page)` pairs.
+
+**Key ideas:**
+
+- **Why chunks, not whole documents?** Search works best on small, focused
+  pieces, and the model receives only what is relevant.
+- **Why overlap?** A sentence cut at a chunk boundary still appears whole in
+  the neighbouring chunk.
+- **Why normalize vectors?** With length-1 vectors, FAISS's inner product
+  equals cosine similarity, a 0-to-1 "how similar in meaning" score.
+- **Why two files on disk?** FAISS stores only numbers. Position N in the
+  index corresponds to entry N in `chunks.json`, which holds the readable text.
+- **Why a minimum score?** FAISS always returns its closest matches, even for
+  an unrelated question. The threshold prevents irrelevant "sources".
+- **Chunks never cross pages.** This keeps page citations exact and the code
+  simple; the cost is a possible break where a page ends.
+
+**Design choices kept deliberately simple:**
+
+- The index is rebuilt from scratch on every ingest (no incremental updates).
+- Search is exact (`IndexFlatIP`), which is fast enough for thousands of chunks.
+- Scanned (image-only) PDFs are skipped; OCR is out of scope.
+
+### Phases 4 to 7 (planned)
+
+| Phase | Goal |
+|---|---|
+| 4 | Weather API integration: a function that returns current weather / forecast for a place. |
+| 5 | Google ADK agent with two tools: knowledge retrieval (Phase 3) and weather (Phase 4). |
+| 6 | FastAPI backend exposing a chat endpoint. |
+| 7 | Streamlit chat page that talks to the FastAPI backend. |
+
+---
+
+## 6. How to run everything
+
+Run all commands from the project folder (`C:\dev\AgroSage`) with the
+virtual environment activated.
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+**Run the tests** (no API key or internet needed):
+
+```powershell
+pytest
+```
+
+**Build the knowledge base.** Copy your PDFs into `data\pdfs\`, then:
+
+```powershell
+python -m agrosage.ingest
+```
+
+**Chat:**
+
+```powershell
+python -m agrosage.cli
+```
+
+---
+
+## 7. Design rules followed throughout
+
+- **Incremental:** one phase at a time; dependencies are installed only when a
+  phase needs them.
+- **No secrets in code:** keys live in `.env`, which Git ignores.
+- **Small modules:** each file does one job and can be read on its own.
+- **Errors are explained:** each area has its own exception
+  (`ConfigError`, `AssistantError`, `PdfError`, `VectorStoreError`, `RagError`)
+  with a message that says what to do.
+- **Tests never call real services:** Gemini and the embedding model are
+  replaced by small fakes, so tests are fast, free, and repeatable.
+- **Nothing is pushed to GitHub without explicit approval.**
+
+---
+
+## 8. Glossary
+
+| Term | Meaning |
+|---|---|
+| **LLM** | Large Language Model: an AI that generates text (here, Gemini). |
+| **API key** | A secret string that identifies you to a web service. |
+| **Environment variable** | A named value the operating system gives to a program, e.g. `GOOGLE_API_KEY`. |
+| **Virtual environment** | A private folder (`.venv`) of Python packages for one project. |
+| **RAG** | Retrieval-Augmented Generation: retrieve relevant text first, then let the LLM answer using it. |
+| **Chunk** | A small piece of a document, sized for searching. |
+| **Embedding / vector** | A list of numbers representing the meaning of a text. |
+| **Cosine similarity** | A score for how close two vectors point; near 1 means similar meaning. |
+| **Vector store / index** | A structure that stores vectors and finds the nearest ones quickly (here, FAISS). |
+| **Top-k** | The k best search results (here k = 4). |
+| **Prompt** | The full text sent to the LLM. |
+| **System instruction** | A standing instruction that sets the LLM's role. |
+| **Agent** | An LLM that can decide to call tools (functions) to complete a task. |
+| **Fixture** | A reusable helper that pytest passes into tests. |
+| **Fake / mock** | A simple stand-in for a real service, used in tests. |
+
+---
+
+## 9. Troubleshooting
+
+| Problem | Likely cause and fix |
+|---|---|
+| `GOOGLE_API_KEY is not set` | `.env` is missing, the key line is blank, or the file was not saved. Open `.env` in the project folder, paste the key right after `GOOGLE_API_KEY=`, and save. |
+| `Gemini API request failed: 404 ...` | The model name is not available to your key. Set `GEMINI_MODEL` in `.env` to a model listed at <https://ai.google.dev/gemini-api/docs/models>. |
+| `Gemini API request failed: 429 ...` | Rate limit or quota reached. Wait and retry. |
+| `Gemini API request failed: 503 ... high demand` | Google's servers are busy and the SDK's automatic retries ran out. Wait a minute and ask again, or set `GEMINI_MODEL` to a different model. |
+| `Could not reach Gemini: ...` | No reply within 60 seconds, or no internet connection. Check the connection and ask again. |
+| `Activate.ps1 cannot be loaded` | PowerShell's execution policy blocks scripts. Either run tools directly, e.g. `.venv\Scripts\python.exe -m pytest`, or allow local scripts for your user with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
+| `No PDF files found in data\pdfs` | Put at least one `.pdf` in that folder, and run the command from the project folder. |
+| `... has no extractable text` | The PDF is scanned images. It needs OCR, which this project does not do. |
+| Chat says `No knowledge base found` | Run `python -m agrosage.ingest` first. |
+| First ingest is slow | The embedding model is being downloaded (about 90 MB). Later runs use the cached copy. |

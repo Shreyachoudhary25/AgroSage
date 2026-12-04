@@ -5,6 +5,9 @@ AI-powered agricultural assistant using RAG and Agentic AI.
 AgroSage answers questions about crops, soil, irrigation, fertilizers, weather,
 and farming practices, backing its answers with sources from ingested PDFs.
 
+For a detailed, step-by-step explanation of how the project is built, see
+[docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md).
+
 ## Tech stack
 
 | Part | Choice |
@@ -24,8 +27,8 @@ and farming practices, backing its answers with sources from ingested PDFs.
 The project is built phase by phase; dependencies are added only when a phase needs them.
 
 - [x] **Phase 1** – Project scaffold (package, virtual environment, tests)
-- [ ] **Phase 2** – Gemini conversational assistant
-- [ ] **Phase 3** – RAG pipeline (PDF ingestion, chunking, embeddings, FAISS, sourced answers)
+- [x] **Phase 2** – Gemini conversational assistant (terminal chat)
+- [x] **Phase 3** – RAG pipeline (PDF ingestion, chunking, embeddings, FAISS, sourced answers)
 - [ ] **Phase 4** – Weather API integration
 - [ ] **Phase 5** – Agent with Google ADK (knowledge retrieval and weather tools)
 - [ ] **Phase 6** – FastAPI backend
@@ -36,7 +39,14 @@ The project is built phase by phase; dependencies are added only when a phase ne
 ```
 AgroSage/
 ├── src/agrosage/      # Application code (the installable Python package)
-├── tests/             # Pytest tests
+│   ├── config.py      # Reads settings and secrets from .env / environment
+│   ├── assistant.py   # AgroAssistant: the Gemini chat assistant
+│   ├── cli.py         # Terminal chat (uses the knowledge base when one exists)
+│   ├── ingest.py      # Builds the knowledge base from PDFs
+│   └── rag/           # RAG steps: pdf_loader, chunker, embedder, vector_store, pipeline
+├── tests/             # Pytest tests (use fakes: no API key or model download needed)
+├── docs/              # PROJECT_GUIDE.md: detailed build log and explanations
+├── data/              # Git-ignored: your PDFs (pdfs/) and the FAISS index (index/)
 ├── pyproject.toml     # Project metadata, dependencies, tool settings
 ├── .env.example       # Template listing the secrets the app needs
 └── .gitignore         # Files Git must not track (.env, .venv, caches, data)
@@ -61,6 +71,43 @@ Copy-Item .env.example .env
 ```
 
 Never commit `.env`; it holds your API keys and is git-ignored.
+
+### Configuration
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `GOOGLE_API_KEY` | Yes | Gemini API key. Create one at <https://aistudio.google.com/apikey>. |
+| `GEMINI_MODEL` | No | Gemini model to use. Defaults to `gemini-3.8-flash`. |
+
+## Chatting with the assistant
+
+With the environment activated and `GOOGLE_API_KEY` set in `.env`:
+
+```powershell
+python -m agrosage.cli
+```
+
+Ask farming questions; follow-up questions work because the chat remembers the
+conversation. Type `exit` to quit.
+
+## Adding your own documents (RAG)
+
+Copy PDF files into `data\pdfs\`, then build the knowledge base:
+
+```powershell
+python -m agrosage.ingest
+```
+
+The first run downloads the embedding model (about 90 MB). Run the command
+again whenever you add, remove, or change PDFs.
+
+After that, `python -m agrosage.cli` answers from your documents when they are
+relevant and lists the sources (file name and page) under each answer.
+
+## Documentation
+
+[docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md) explains the architecture, every
+technology and file, and the step-by-step build procedure for each phase.
 
 ## Running tests
 
